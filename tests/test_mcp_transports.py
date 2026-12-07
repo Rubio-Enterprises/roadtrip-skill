@@ -138,6 +138,18 @@ class TestStreamableHttp:
         assert exemption == json.loads(json.dumps(
             customs_client.personal_exemption("US", 72, False)))
 
+    def test_an_argument_error_does_not_repeat_the_value(self, server):
+        """A value that fails the schema can be a home's position: the client is
+        told which field is wrong, not what was in it."""
+        async def calls(session):
+            return await session.call_tool(
+                "weather_forecast", {"lat": "36.11111,-115.22222", "lng": 0})
+
+        result = server.session(calls)
+        text = result.content[0].text
+        assert result.isError and "invalid arguments: lat: " in text
+        assert "36.11" not in text and "115.22" not in text
+
     def test_serves_at_slash_mcp(self, server):
         status, _, text = http(server.mcp, body=INITIALIZE)
         assert status == 200

@@ -127,6 +127,37 @@ class TestRouteLegs:
         assert len(thin) < len(full)
 
 
+class TestLabels:
+    """A label is the caller's name for a stop. It comes back on the legs and
+    never goes to Google."""
+
+    def test_labels_come_back_on_the_legs_they_start_and_end(self, google):
+        out = route_legs([SANTA_FE[0] + ("Plaza",), (35.5, -106.0), SANTA_FE[1] + ("Depot",)])
+        assert [(leg.get("from_label"), leg.get("to_label")) for leg in out["legs"]] == [
+            ("Plaza", None), (None, "Depot")]
+        assert "to_label" not in out["legs"][0] and "from_label" not in out["legs"][1]
+
+    def test_labels_are_never_sent_to_google(self, google):
+        route_legs([SANTA_FE[0] + ("Plaza",), SANTA_FE[1] + ("Depot",)])
+        sent = google.requests[0].data.decode()
+        assert "Plaza" not in sent and "Depot" not in sent
+        assert google.sent[0]["origin"]["location"] == {
+            "latLng": {"latitude": SANTA_FE[0][0], "longitude": SANTA_FE[0][1]}}
+
+    def test_labels_follow_their_stops_across_requests(self, google):
+        stops = [(35.0 + i / 100.0, -106.0, "stop %d" % i) for i in range(26)]
+        legs = route_legs(stops)["legs"]
+        assert len(legs) == 25
+        assert [(leg["from_label"], leg["to_label"]) for leg in legs[10:12]] == [
+            ("stop 10", "stop 11"), ("stop 11", "stop 12")]
+        assert legs[-1]["to_label"] == "stop 25"
+        assert [r.get_header("X-goog-api-key") for r in google.requests] == [KEY] * 3
+
+    def test_unlabelled_stops_keep_the_old_leg_shape(self, google):
+        leg = route_legs(SANTA_FE)["legs"][0]
+        assert set(leg) == {"meters", "seconds", "path"}
+
+
 class TestRouteWarnings:
     PRIVATE = "This route has restricted usage or private roads."
     TOLLS = "This route has tolls."

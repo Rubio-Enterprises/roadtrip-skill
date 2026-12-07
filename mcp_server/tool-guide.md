@@ -2,8 +2,9 @@
 
 1. **Validate names first.** `validate_place` uses the keyless Photon geocoder. Confirm
    suggestions with the traveler before routing.
-2. **Measure the drive.** `route` takes ordered [lat, lng] pairs; it tries TomTom, then
-   OSRM, then a straight-line estimate. To check which road Google takes, use `route_legs`
+2. **Measure the drive.** `route` and `route_legs` take ordered points, each `[lat, lng]`,
+   `[lat, lng, "label"]` or `{lat, lng, label}`. A wrong point is named by its position, and
+   no error repeats a value. `route` tries TomTom, then OSRM, then a straight-line estimate. To check which road Google takes, use `route_legs`
    with typical traffic, compare each path to the desired road and read Google's warnings.
    Check request count and billing tier before repeating. Without a Google key it returns
    an error, not another engine's path: use `route` for time and say the road wasn't checked.

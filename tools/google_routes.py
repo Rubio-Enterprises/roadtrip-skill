@@ -143,13 +143,20 @@ def _failure(error, key):
     return text.replace(key, "***")
 
 
+def _labels(points):
+    return [point[2] if len(point) > 2 else None for point in points]
+
+
 def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
                max_intermediates=ESSENTIALS_INTERMEDIATES, timeout=30):
-    """waypoints: list of (lat, lng), driven in order with a stop at each.
+    """waypoints: list of (lat, lng) or (lat, lng, label), driven in order with
+    a stop at each. A label is the caller's name for the stop: it is returned
+    on the legs as from_label / to_label and never sent to Google.
 
     Returns {"source": "google", "traffic", "requests", "tier", "meters",
     "seconds", "warnings": [text, ...], "legs": [{"meters", "seconds",
-    "path": [[lat, lng], ...]}]}, one leg per pair of neighbouring waypoints.
+    "path": [[lat, lng], ...], "from_label"?, "to_label"?}]}, one leg per pair
+    of neighbouring waypoints.
     "warnings" is Google's own wording, each given once; Google does not say
     which leg a warning is about. "seconds" follows `traffic`:
     "none" is Google's typical time with no live traffic, "live" is the app's
@@ -166,6 +173,7 @@ def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
     if not key:
         return {"source": "error", "reason": "the server has no GOOGLE_ROUTES_API_KEY"}
 
+    labels = _labels(waypoints)
     per_request = max(0, min(int(max_intermediates), MAX_INTERMEDIATES)) + 1
     legs, warnings, requests = [], [], 0
     for start in range(0, len(waypoints) - 1, per_request):
@@ -179,11 +187,16 @@ def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
         warnings += [text for text in warned if text not in warnings]
         for leg in answer:
             encoded = (leg.get("polyline") or {}).get("encodedPolyline") or ""
-            legs.append({
+            out = {
                 "meters": int(leg.get("distanceMeters") or 0),
                 "seconds": _seconds(leg.get("duration")),
                 "path": simplify(decode_polyline(encoded), path_tolerance_m),
-            })
+            }
+            for name, label in (("from_label", labels[len(legs)]),
+                                ("to_label", labels[len(legs) + 1])):
+                if label is not None:
+                    out[name] = label
+            legs.append(out)
     pro = traffic == "live" or per_request - 1 > ESSENTIALS_INTERMEDIATES
     return {
         "source": "google",

@@ -15,7 +15,10 @@ import pytest
 pytest.importorskip(
     "mcp", reason="mcp SDK not installed; run the dev suite described in DEVELOPMENT.md")
 
+from mcp.server.fastmcp.exceptions import ToolError  # noqa: E402
+
 from mcp_server import server as srv  # noqa: E402
+from tests.fakenet import FakeNetwork  # noqa: E402
 
 EXPECTED_TOOLS = {
     "validate_place", "route", "route_legs", "weather_forecast", "weather_climatology",
@@ -168,6 +171,112 @@ class TestDelegation:
         call("chargers_near", {"lat": 37.1, "lng": -113.6,
                                "distance_mi": 10, "min_kw": 150, "limit": 2})
         assert seen == {"distance_mi": 10, "min_kw": 150, "limit": 2}
+
+
+# A made-up point standing in for a private one, such as a family home.
+PRIVATE = (36.11111, -115.22222)
+PRIVATE_TEXT = ("36.11", "115.22")
+GOOGLE_LEG = {"distanceMeters": 260, "duration": "79s",
+              "polyline": {"encodedPolyline": "u}xxEtcreS@CTw@zBf@`@Hv@PARKtBG`B"}}
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """Google's HTTP API, answering one leg per leg asked for. The client and
+    the server run for real."""
+    net = FakeNetwork({})
+
+    def answer(url):
+        body = json.loads(net.requests[-1].data.decode())
+        return {"routes": [{"legs": [GOOGLE_LEG] * (len(body["intermediates"]) + 1)}]}
+
+    net.answers["routes.googleapis.com"] = answer
+    monkeypatch.setattr(srv.google_routes, "urlopen", net)
+    monkeypatch.setenv("GOOGLE_ROUTES_API_KEY", "test-key-0123456789")
+    return net
+
+
+def reveals_private_point(answer):
+    text = json.dumps(answer)
+    return any(part in text for part in PRIVATE_TEXT)
+
+
+class TestPoints:
+    """A point is [lat, lng], [lat, lng, label] or {lat, lng, label}. A wrong one
+    is named by its position; its value is never repeated."""
+
+    def test_route_legs_takes_every_point_shape(self, google):
+        out = call("route_legs", {"waypoints": [
+            [35.10, -106.60],
+            [35.20, -106.70, "Motel"],
+            {"lat": 35.30, "lng": -106.80, "label": "Diner"},
+            {"lat": 35.40, "lng": -106.90},
+            [35.50, -107.00, "Gas", None],
+        ]})
+        assert out["source"] == "google" and len(out["legs"]) == 4
+        assert [(leg.get("from_label"), leg.get("to_label")) for leg in out["legs"]] == [
+            (None, "Motel"), ("Motel", "Diner"), ("Diner", None), (None, "Gas")]
+        body = google.requests[0].data.decode()
+        assert not any(label in body for label in ("Motel", "Diner", "Gas"))
+        assert json.loads(body)["intermediates"][1]["location"]["latLng"] == {
+            "latitude": 35.30, "longitude": -106.80}
+
+    def test_points_schema_lets_a_client_send_any_shape(self):
+        for name in ("route", "route_legs"):
+            tool = next(t for t in list_tools() if t.name == name)
+            waypoints = tool.inputSchema["properties"]["waypoints"]
+            assert waypoints["type"] == "array" and "type" not in waypoints["items"]
+
+    @pytest.mark.parametrize("bad,problem", [
+        ([PRIVATE[0]], "is not a point"),
+        ("%s,%s" % PRIVATE, "is not a point"),
+        ([PRIVATE[0], str(PRIVATE[1])], "needs lat from -90 to 90"),
+        ([PRIVATE[0] + 100, PRIVATE[1]], "needs lat from -90 to 90"),
+        ({"latitude": PRIVATE[0], "longitude": PRIVATE[1]}, "needs lat from -90 to 90"),
+        ([PRIVATE[0], PRIVATE[1], {"name": "Grandma's"}], "has a label that is not text"),
+    ])
+    @pytest.mark.parametrize("tool", ["route_legs", "route"])
+    def test_a_bad_point_is_named_by_position_and_never_repeated(
+            self, google, tool, bad, problem):
+        out = call(tool, {"waypoints": [[35.0, -106.0], [35.1, -106.1], bad]})
+        assert out["source"] == "error"
+        assert out["reason"].startswith("waypoints[2] " + problem)
+        assert '[lat, lng, "label"]' in out["reason"]
+        assert not reveals_private_point(out) and "Grandma" not in out["reason"]
+        assert google.urls == []
+
+    def test_route_takes_labelled_points_and_sends_only_coordinates(self, monkeypatch):
+        seen = {}
+
+        def fake_route(pts, timeout=8):
+            seen["pts"] = pts
+            return {"source": "osrm", "miles": 8.1, "driveTime": "0h12m", "hours": 0.2}
+
+        monkeypatch.setattr(srv.routing_client, "route", fake_route)
+        call("route", {"waypoints": [[35.1, -106.6, "Motel"], {"lat": 35.2, "lng": -106.7}]})
+        assert seen["pts"] == [(35.1, -106.6), (35.2, -106.7)]
+
+    @pytest.mark.parametrize("tool,args", [
+        ("weather_forecast", {"lat": "%s,%s" % PRIVATE, "lng": 0}),
+        ("chargers_near", {"lat": PRIVATE[0], "lng": "%s" % PRIVATE[1] + " W"}),
+        ("route_legs", {"waypoints": "%s,%s" % PRIVATE}),
+        ("route_legs", {"waypoints": [[35.0, -106.0]], "traffic": "%s" % PRIVATE[0]}),
+    ])
+    def test_an_argument_error_names_the_field_but_not_the_value(self, tool, args):
+        with pytest.raises(ToolError) as raised:
+            call(tool, args)
+        message = str(raised.value)
+        assert message.startswith("Error executing tool %s: invalid arguments: " % tool)
+        assert not any(part in message for part in PRIVATE_TEXT)
+        assert "input_value" not in message and "errors.pydantic.dev" not in message
+
+    def test_a_tool_failure_that_is_not_an_argument_error_is_unchanged(self, monkeypatch):
+        def broken(lat, lng):
+            raise RuntimeError("weather service broke")
+
+        monkeypatch.setattr(srv.weather_client, "forecast", broken)
+        with pytest.raises(ToolError, match="weather service broke"):
+            call("weather_forecast", {"lat": 35.0, "lng": -106.0})
 
 
 class TestRulesTools:

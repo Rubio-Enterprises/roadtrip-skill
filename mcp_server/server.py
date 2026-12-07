@@ -3,12 +3,15 @@
 
 import argparse
 import datetime
+import math
 import sys
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import ValidationError
 from starlette.responses import JSONResponse
 
 # --------------------------------------------------------------------------- #
@@ -45,7 +48,66 @@ _FALLBACK_NOTE = ("If the result has source:'fallback', the live source was "
                   "unavailable — run its searchQueries with your own web-search "
                   "tool instead of treating the call as failed.")
 
-mcp = FastMCP(
+
+class _Server(FastMCP):
+    """FastMCP whose argument errors name each field and what is wrong with it,
+    but never repeat the value given: it can be the position of someone's home."""
+
+    async def call_tool(self, name, arguments):
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as error:
+            if not isinstance(error.__cause__, ValidationError):
+                raise
+            problems = "; ".join(
+                "%s: %s" % (".".join(str(part) for part in e["loc"]) or "arguments", e["msg"])
+                for e in error.__cause__.errors(
+                    include_url=False, include_context=False, include_input=False))
+            raise ToolError("Error executing tool %s: invalid arguments: %s"
+                            % (name, problems)) from None
+
+
+_POINT_SHAPES = '[lat, lng], [lat, lng, "label"] or {"lat": ..., "lng": ..., "label": ...}'
+
+
+def _degrees(value, limit):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and -limit <= value <= limit)
+
+
+def _point(item):
+    """One JSON point -> ((lat, lng) or (lat, lng, label), None), or (None, problem)."""
+    if isinstance(item, dict):
+        lat, lng, label = item.get("lat"), item.get("lng"), item.get("label")
+    elif isinstance(item, (list, tuple)) and len(item) >= 2:
+        lat, lng, label = item[0], item[1], (item[2] if len(item) > 2 else None)
+    else:
+        return None, "is not a point"
+    if not (_degrees(lat, 90) and _degrees(lng, 180)):
+        return None, "needs lat from -90 to 90 and lng from -180 to 180, as numbers"
+    if label is not None and not isinstance(label, str):
+        return None, "has a label that is not text"
+    point = (float(lat), float(lng))
+    return (point + (label,) if label else point), None
+
+
+def _points(items, field):
+    """JSON points -> ([(lat, lng) or (lat, lng, label)], None), or (None, error).
+
+    A point is [lat, lng], [lat, lng, label] or {lat, lng, label}; the label is
+    optional text, and array elements after it are ignored. The error names the
+    point by its 0-based position and never repeats what was given."""
+    points = []
+    for index, item in enumerate(items):
+        point, problem = _point(item)
+        if problem:
+            return None, {"source": "error", "reason": "%s[%d] %s. Give each point as %s."
+                                                       % (field, index, problem, _POINT_SHAPES)}
+        points.append(point)
+    return points, None
+
+
+mcp = _Server(
     "roadtrip-navigator",
     instructions=(
         "Road-trip data tools for North America. Before planning a multi-day trip, "
@@ -76,11 +138,12 @@ def validate_place(name: str, na_bias: bool = True, limit: int = 8) -> dict:
 # Step 2/3 — routing
 # --------------------------------------------------------------------------- #
 @mcp.tool()
-def route(waypoints: list[list[float]]) -> dict:
+def route(waypoints: list) -> dict:
     """Real driving distance and time through 2+ waypoints: TomTom when the
     server has TOMTOM_API_KEY, else OSRM (no key).
 
-    waypoints: ordered [[lat, lng], ...]. Returns {source, miles, driveTime
+    waypoints: ordered points, each [lat, lng], [lat, lng, "label"] or
+    {lat, lng, label}; labels are ignored here. Returns {source, miles, driveTime
     "XhYYm", hours}. Read source: 'tomtom' times are typical-traffic and close
     to a maps app; 'osrm' times run about 19-34% long (its public server drives
     at 80% of every posted limit), so trust its miles and discount its hours.
@@ -90,17 +153,14 @@ def route(waypoints: list[list[float]]) -> dict:
     grade that result as an estimate, not verified. Use this instead of
     guessing distances: it is the basis for daily-drive segmentation.
     """
-    pts = []
-    for w in waypoints:
-        if not isinstance(w, (list, tuple)) or len(w) < 2:
-            return {"source": "error",
-                    "reason": "each waypoint must be [lat, lng], got: %r" % (w,)}
-        pts.append((float(w[0]), float(w[1])))
-    return routing_client.route(pts)
+    pts, error = _points(waypoints, "waypoints")
+    if error:
+        return error
+    return routing_client.route([p[:2] for p in pts])
 
 
 @mcp.tool()
-def route_legs(waypoints: list[list[float]],
+def route_legs(waypoints: list,
                traffic: Literal["none", "live"] = "none",
                depart_at: str = "",
                path_tolerance_m: float = 10.0,
@@ -108,11 +168,14 @@ def route_legs(waypoints: list[list[float]],
     """Which road Google takes between stops: each leg's metres, seconds and
     path from Google's Routes API, the engine behind the Google Maps app.
 
-    waypoints: ordered [[lat, lng], ...], a stop at each. Returns {source:
-    'google', traffic, requests, tier, meters, seconds, warnings, legs:
-    [{meters, seconds, path: [[lat, lng], ...]}]}, one leg per pair of
-    neighbours. Use it to check that a route follows a chosen road (compare
-    each path with the road's line), or for Google's own drive times.
+    waypoints: ordered points with a stop at each, each [lat, lng],
+    [lat, lng, "label"] or {lat, lng, label}. Returns {source: 'google',
+    traffic, requests, tier, meters, seconds, warnings, legs: [{meters,
+    seconds, path: [[lat, lng], ...], from_label?, to_label?}]}, one leg per
+    pair of neighbours. A label is your name for a stop: it comes back on the
+    legs that start or end there and is never sent to Google. Use it to check
+    that a route follows a chosen road (compare each path with the road's
+    line), or for Google's own drive times.
 
     warnings is the list of alerts Google attaches to the route, in its own
     words and each given once (tolls, private or restricted roads). Google
@@ -132,12 +195,9 @@ def route_legs(waypoints: list[list[float]],
     reason}: use `route` for a drive time, and say the road was not checked.
     Like `route`, it does not know a road closed for the season.
     """
-    pts = []
-    for w in waypoints:
-        if not isinstance(w, (list, tuple)) or len(w) < 2:
-            return {"source": "error",
-                    "reason": "each waypoint must be [lat, lng], got: %r" % (w,)}
-        pts.append((float(w[0]), float(w[1])))
+    pts, error = _points(waypoints, "waypoints")
+    if error:
+        return error
     return google_routes.route_legs(
         pts, traffic=traffic, depart_at=depart_at or None,
         path_tolerance_m=path_tolerance_m, max_intermediates=max_intermediates)
