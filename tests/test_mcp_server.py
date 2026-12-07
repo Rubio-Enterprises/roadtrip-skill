@@ -21,7 +21,8 @@ from mcp_server import server as srv  # noqa: E402
 from tests.fakenet import FakeNetwork  # noqa: E402
 
 EXPECTED_TOOLS = {
-    "validate_place", "route", "route_legs", "weather_forecast", "weather_climatology",
+    "validate_place", "route", "route_legs", "route_matrix",
+    "weather_forecast", "weather_climatology",
     "park_info", "reservation_countdown", "chargers_near", "ev_corridor",
     "border_crossing", "customs_exemption", "fuel_cost", "lodging_quote",
     "get_planning_guide",
@@ -189,15 +190,24 @@ GOOGLE_LEG = {"distanceMeters": 260, "duration": "79s",
 
 @pytest.fixture
 def google(monkeypatch):
-    """Google's HTTP API, answering one leg per leg asked for. The client and
-    the server run for real."""
+    """Google's HTTP API, answering one leg per leg asked for, and a matrix
+    whose every drive takes 60 s and 1 km. The client and the server run for
+    real."""
     net = FakeNetwork({})
 
-    def answer(url):
+    def matrix(url):
+        body = json.loads(net.requests[-1].data.decode())
+        return [{"originIndex": i, "destinationIndex": j, "status": {},
+                 "condition": "ROUTE_EXISTS", "duration": "60s", "distanceMeters": 1000}
+                for i in range(len(body["origins"]))
+                for j in range(len(body["destinations"]))]
+
+    def legs(url):
         body = json.loads(net.requests[-1].data.decode())
         return {"routes": [{"legs": [GOOGLE_LEG] * (len(body["intermediates"]) + 1)}]}
 
-    net.answers["routes.googleapis.com"] = answer
+    net.answers["computeRouteMatrix"] = matrix
+    net.answers["computeRoutes"] = legs
     monkeypatch.setattr(srv.google_routes, "urlopen", net)
     monkeypatch.setenv("GOOGLE_ROUTES_API_KEY", "test-key-0123456789")
     return net
@@ -228,11 +238,13 @@ class TestPoints:
         assert json.loads(body)["intermediates"][1]["location"]["latLng"] == {
             "latitude": 35.30, "longitude": -106.80}
 
-    def test_points_schema_lets_a_client_send_any_shape(self):
-        for name in ("route", "route_legs"):
-            tool = next(t for t in list_tools() if t.name == name)
-            waypoints = tool.inputSchema["properties"]["waypoints"]
-            assert waypoints["type"] == "array" and "type" not in waypoints["items"]
+    @pytest.mark.parametrize("name,field", [
+        ("route", "waypoints"), ("route_legs", "waypoints"), ("route_matrix", "places"),
+        ("route_matrix", "origins"), ("route_matrix", "destinations")])
+    def test_points_schema_lets_a_client_send_any_shape(self, name, field):
+        tool = next(t for t in list_tools() if t.name == name)
+        points = tool.inputSchema["properties"][field]
+        assert points["type"] == "array" and "type" not in points["items"]
 
     @pytest.mark.parametrize("bad,problem", [
         ([PRIVATE[0]], "is not a point"),
@@ -284,6 +296,55 @@ class TestPoints:
         monkeypatch.setattr(srv.weather_client, "forecast", broken)
         with pytest.raises(ToolError, match="weather service broke"):
             call("weather_forecast", {"lat": 35.0, "lng": -106.0})
+
+
+class TestRouteMatrix:
+    def test_places_gives_every_pair_with_labels_in_order(self, google):
+        out = call("route_matrix", {"places": [
+            [35.10, -106.60, "Motel"], {"lat": 35.20, "lng": -106.70}, [35.30, -106.80]]})
+        assert out["source"] == "google"
+        assert (out["requests"], out["elements"], out["tier"]) == (1, 9, "essentials")
+        assert out["seconds"] == [[60] * 3] * 3 and out["meters"] == [[1000] * 3] * 3
+        assert out["origin_labels"] == out["destination_labels"] == ["Motel", None, None]
+        body = json.loads(google.requests[0].data.decode())
+        assert body["origins"] == body["destinations"] and len(body["origins"]) == 3
+        assert "Motel" not in google.requests[0].data.decode()
+
+    def test_origins_to_destinations_with_live_traffic(self, google):
+        out = call("route_matrix", {"origins": [[35.1, -106.6]],
+                                    "destinations": [[35.2, -106.7], [35.3, -106.8]],
+                                    "traffic": "live", "depart_at": "2026-12-24T15:00:00Z"})
+        assert (out["source"], out["elements"], out["tier"]) == ("google", 2, "pro")
+        assert out["seconds"] == [[60, 60]]
+        body = json.loads(google.requests[0].data.decode())
+        assert body["routingPreference"] == "TRAFFIC_AWARE_OPTIMAL"
+        assert body["departureTime"] == "2026-12-24T15:00:00Z"
+
+    @pytest.mark.parametrize("args,reason", [
+        ({}, "give places (2 or more), or origins and destinations (1 or more each)"),
+        ({"origins": [[35.1, -106.6]]},
+         "give places (2 or more), or origins and destinations (1 or more each)"),
+        ({"places": [[35.1, -106.6]]}, "places needs 2 or more points"),
+        ({"places": [[35.1, -106.6], [35.2, -106.7]], "origins": [[35.1, -106.6]]},
+         "give places, or origins and destinations, not both"),
+    ])
+    def test_needs_places_or_origins_and_destinations(self, google, args, reason):
+        assert call("route_matrix", args) == {"source": "error", "reason": reason}
+        assert google.urls == []
+
+    @pytest.mark.parametrize("field", ["places", "origins", "destinations"])
+    def test_a_bad_point_is_named_by_list_and_position(self, google, field):
+        good = [[35.1, -106.6], [35.2, -106.7]]
+        args = {"places": []} if field == "places" else {"origins": good, "destinations": good}
+        args[field] = good + [[PRIVATE[0], "%s" % PRIVATE[1]]]
+        out = call("route_matrix", args)
+        assert out["source"] == "error" and out["reason"].startswith(field + "[2] needs lat")
+        assert not reveals_private_point(out) and google.urls == []
+
+    def test_without_a_server_key_says_so(self, google, monkeypatch):
+        monkeypatch.delenv("GOOGLE_ROUTES_API_KEY")
+        out = call("route_matrix", {"places": [[35.1, -106.6], [35.2, -106.7]]})
+        assert out == {"source": "error", "reason": "the server has no GOOGLE_ROUTES_API_KEY"}
 
 
 class TestRulesTools:

@@ -2,15 +2,19 @@
 
 1. **Validate names first.** `validate_place` uses the keyless Photon geocoder. Confirm
    suggestions with the traveler before routing.
-2. **Measure the drive.** `route` and `route_legs` take ordered points, each `[lat, lng]`,
-   `[lat, lng, "label"]` or `{lat, lng, label}`. A wrong point is named by its position, and
-   no error repeats a value. `route` tries TomTom, then OSRM, then a straight-line estimate.
+2. **Measure the drive.** `route`, `route_legs` and `route_matrix` take points, each
+   `[lat, lng]`, `[lat, lng, "label"]` or `{lat, lng, label}`. A wrong point is named by its
+   position, and no error repeats a value. `route` tries TomTom, then OSRM, then a straight-line estimate.
    To check which road Google takes, use `route_legs` with typical traffic, compare each
    path to the desired road and read Google's warnings. With `roads=True` each leg also
    names its roads in order with the metres on each (Google's names from its turn
    instructions; same billing tier, larger answer). Check request count and billing tier
    before repeating. Without a Google key it returns an error, not another engine's path:
-   use `route` for time and say the road wasn't checked.
+   use `route` for time and say the road wasn't checked. For drive times between many
+   places (a day planner, a venue schedule), use `route_matrix`: every pair of `places`, or
+   `origins` to `destinations`. Google bills it per pair at the price of one `route_legs`
+   request, refuses more than 3,000 pairs a minute, and the answer states requests,
+   elements and tier. For one chain of stops in order, `route_legs` is cheaper.
 3. **Check weather and access.** `weather_forecast` tries NWS (US, ~7 days) then
    Open-Meteo (global, ~16 days). Use `weather_climatology` beyond coverage. Consult
    official park alerts, DOT/511 or Caltrans for closures and Environment Canada on Canadian
@@ -29,7 +33,7 @@
    Ctrip city links for China. Use dated quotes rather than treating a reference as booked.
 
 Server keys: `TOMTOM_API_KEY` enables TomTom routing; `GOOGLE_ROUTES_API_KEY` is
-required for Google legs. `NPS_API_KEY` enables park lookup; `OCM_API_KEY` improves
+required for Google legs and matrices. `NPS_API_KEY` enables park lookup; `OCM_API_KEY` improves
 charger lookup reliability. Neither weather provider needs a key.
 
 When a source returns `source: fallback`, run its `searchQueries` with the caller's search

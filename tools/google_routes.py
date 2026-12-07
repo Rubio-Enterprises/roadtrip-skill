@@ -18,15 +18,19 @@ Google bills per request, and a request with more than 10 stops between its
 ends, or with live traffic, is billed at the Pro rate instead of Essentials.
 The answer names the tier and the number of requests it took.
 
+route_matrix asks Google's Route Matrix API (computeRouteMatrix) for the drive
+from every origin to every destination. It is billed per element, one per
+pair, at the price of one route request of the same tier.
+
 CLI:
-    GOOGLE_ROUTES_API_KEY=xxx python3 google_routes.py 35.1983,-111.6513 35.2495,-112.1910
+    GOOGLE_ROUTES_API_KEY=xxx python3 google_routes.py [--roads | --matrix] \
+        35.1983,-111.6513 35.2495,-112.1910
 """
 
 import json
 import math
 import os
 import re
-import sys
 from urllib.request import Request, urlopen
 
 URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
@@ -39,6 +43,12 @@ ROADS_LANGUAGE = "en-US"    # road_name reads English instructions
 MAX_INTERMEDIATES = 25      # Google's limit per request
 ESSENTIALS_INTERMEDIATES = 10
 TRAFFIC = {"none": "TRAFFIC_UNAWARE", "live": "TRAFFIC_AWARE_OPTIMAL"}
+
+MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+# Without status in the mask, every element would look OK.
+MATRIX_FIELDS = "originIndex,destinationIndex,status,condition,distanceMeters,duration"
+MATRIX_PER_REQUEST = {"none": 625, "live": 100}   # Google's element limits a request
+MATRIX_PER_MINUTE = 3000                          # and a minute
 EARTH_M = 6371008.8
 
 
@@ -255,13 +265,122 @@ def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
     }
 
 
+def _ask_matrix(origins, destinations, key, preference, depart_at, timeout):
+    body = {
+        "origins": [{"waypoint": _waypoint(p)} for p in origins],
+        "destinations": [{"waypoint": _waypoint(p)} for p in destinations],
+        "travelMode": "DRIVE",
+        "routingPreference": preference,
+    }
+    if depart_at:
+        body["departureTime"] = depart_at
+    request = Request(MATRIX_URL, data=json.dumps(body).encode(), headers={
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": MATRIX_FIELDS,
+    })
+    with urlopen(request, timeout=timeout) as response:
+        elements = json.loads(response.read().decode())
+    if not isinstance(elements, list):
+        raise ValueError("Google returned no matrix")
+    return elements
+
+
+def _blocks(rows, columns, limit):
+    """Cut a rows x columns matrix into blocks of at most `limit` elements:
+    (first row, end row, first column, end column) for each."""
+    width = min(columns, limit)
+    height = max(1, limit // width)
+    for top in range(0, rows, height):
+        for left in range(0, columns, width):
+            yield top, min(top + height, rows), left, min(left + width, columns)
+
+
+def route_matrix(origins, destinations, traffic="none", depart_at=None, timeout=60):
+    """origins, destinations: lists of (lat, lng) or (lat, lng, label).
+
+    Returns {"source": "google", "traffic", "requests", "elements", "tier",
+    "origin_labels"?, "destination_labels"?, "seconds": [[...]], "meters":
+    [[...]], "no_route": [[i, j], ...]}. seconds[i][j] and meters[i][j] are
+    Google's drive from origins[i] to destinations[j], None where Google found
+    no route. Labels are returned when any point has one, and never sent.
+
+    Google bills per element (origin x destination) and answers at most 625
+    elements a request (100 with live traffic) and 3,000 a minute. A larger
+    call is split into requests; one over 3,000 elements is refused. When a
+    request fails part way, the answer is an error that keeps the seconds and
+    meters already received.
+    """
+    if not origins or not destinations:
+        return {"source": "error", "reason": "need >= 1 origin and >= 1 destination"}
+    if traffic not in TRAFFIC:
+        return {"source": "error", "reason": "traffic must be 'none' or 'live'"}
+    if depart_at and traffic != "live":
+        return {"source": "error", "reason": "depart_at needs traffic='live'"}
+    rows, columns = len(origins), len(destinations)
+    if rows * columns > MATRIX_PER_MINUTE:
+        return {"source": "error", "reason": (
+            "%d origins x %d destinations is %d elements; Google computes at most %d a "
+            "minute, so ask for fewer origins at a time, a minute apart"
+            % (rows, columns, rows * columns, MATRIX_PER_MINUTE))}
+    key = os.environ.get("GOOGLE_ROUTES_API_KEY", "").strip()
+    if not key:
+        return {"source": "error", "reason": "the server has no GOOGLE_ROUTES_API_KEY"}
+
+    seconds = [[None] * columns for _ in range(rows)]
+    meters = [[None] * columns for _ in range(rows)]
+    requests = elements = 0
+    failure = None
+    for top, bottom, left, right in _blocks(rows, columns, MATRIX_PER_REQUEST[traffic]):
+        try:
+            answer = _ask_matrix(origins[top:bottom], destinations[left:right], key,
+                                 TRAFFIC[traffic], depart_at, timeout)
+        except Exception as error:  # bad key / quota / network blocked
+            failure = "Google unavailable: %s" % _failure(error, key)
+            break
+        requests += 1
+        elements += (bottom - top) * (right - left)
+        for element in answer:
+            if ((element.get("status") or {}).get("code")
+                    or element.get("condition") != "ROUTE_EXISTS"):
+                continue
+            # Google leaves out a field whose value is 0, an index among them.
+            i = top + int(element.get("originIndex") or 0)
+            j = left + int(element.get("destinationIndex") or 0)
+            seconds[i][j] = _seconds(element.get("duration"))
+            meters[i][j] = int(element.get("distanceMeters") or 0)
+
+    if failure is not None and not requests:
+        return {"source": "error", "requests": 0, "reason": failure}
+    out = {"source": "google"} if failure is None else {"source": "error", "reason": failure}
+    out.update(traffic=traffic, requests=requests, elements=elements,
+               tier="pro" if traffic == "live" else "essentials")
+    for name, points in (("origin_labels", origins), ("destination_labels", destinations)):
+        labels = _labels(points)
+        if any(label is not None for label in labels):
+            out[name] = labels
+    out.update(seconds=seconds, meters=meters)
+    if failure is None:
+        out["no_route"] = [[i, j] for i in range(rows) for j in range(columns)
+                           if seconds[i][j] is None]
+    return out
+
+
 def _parse(text):
     lat, lng = text.split(",")
     return (float(lat), float(lng))
 
 
 if __name__ == "__main__":
-    stops = [_parse(a) for a in sys.argv[1:]]
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="Google's legs through lat,lng stops, or the drive between every pair.")
+    parser.add_argument("stops", nargs="*", type=_parse, metavar="LAT,LNG")
+    parser.add_argument("--roads", action="store_true", help="name the roads of each leg")
+    parser.add_argument("--matrix", action="store_true", help="every pair of the stops")
+    args = parser.parse_args()
+    stops = args.stops
     if len(stops) < 2:
         stops = [(35.1983, -111.6513), (35.2495, -112.1910)]  # Flagstaff -> Williams
-    print(json.dumps(route_legs(stops), indent=2))
+    out = route_matrix(stops, stops) if args.matrix else route_legs(stops, roads=args.roads)
+    print(json.dumps(out, indent=2))

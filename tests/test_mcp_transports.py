@@ -134,7 +134,7 @@ class TestStreamableHttp:
             return [t.name for t in tools.tools], tool_payload(result)
 
         names, exemption = server.session(calls)
-        assert len(names) == 14 and "route_legs" in names
+        assert len(names) == 15 and {"route_legs", "route_matrix"} <= set(names)
         assert exemption == json.loads(json.dumps(
             customs_client.personal_exemption("US", 72, False)))
 

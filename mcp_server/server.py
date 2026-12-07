@@ -214,6 +214,65 @@ def route_legs(waypoints: list,
         roads=roads)
 
 
+@mcp.tool()
+def route_matrix(places: list = [], origins: list = [], destinations: list = [],
+                 traffic: Literal["none", "live"] = "none",
+                 depart_at: str = "") -> dict:
+    """Google's drive seconds and metres between many places in one call:
+    every ordered pair of `places`, or every origin to every destination.
+    From Google's Route Matrix API, with the key route_legs uses.
+
+    Give places (2 or more), or origins and destinations (1 or more each).
+    Each point is [lat, lng], [lat, lng, "label"] or {lat, lng, label}.
+    Returns {source: 'google', traffic, requests, elements, tier,
+    origin_labels?, destination_labels?, seconds: [[...]], meters: [[...]],
+    no_route: [[i, j], ...]}. seconds[i][j] and meters[i][j] are the drive
+    from origin i to destination j (with places, from place i to place j);
+    null, and listed in no_route, where Google found no road. Labels come
+    back in order when any point has one, and are never sent to Google.
+
+    Cost: Google bills per element, one per origin-destination pair, at the
+    price of one route_legs request of the same tier. places gives n x n
+    elements, a place to itself included: 20 places are 400. tier is
+    'essentials' with traffic='none' and 'pro' with traffic='live'. For one
+    chain of stops in order, route_legs is cheaper (up to 11 legs a request).
+    Read requests, elements and tier in the answer.
+
+    Limits: Google computes at most 3,000 elements a minute, so a call over
+    3,000 is refused with an error that says so: split the origins and call
+    a minute apart. The server sends at most 625 elements a request (100 with
+    traffic='live'), Google's own limits. If Google fails part way, the
+    answer is {source: 'error', reason, requests, elements, ...} with the
+    seconds and meters already received (null where not yet asked).
+
+    traffic and depart_at work as in route_legs. Without
+    GOOGLE_ROUTES_API_KEY on the server, or when Google refuses at once, it
+    returns {source: 'error', reason}: use `route` for single drive times.
+    """
+    if places and (origins or destinations):
+        return {"source": "error",
+                "reason": "give places, or origins and destinations, not both"}
+    if places:
+        if len(places) < 2:
+            return {"source": "error", "reason": "places needs 2 or more points"}
+        pts, error = _points(places, "places")
+        if error:
+            return error
+        return google_routes.route_matrix(pts, pts, traffic=traffic,
+                                          depart_at=depart_at or None)
+    if not origins or not destinations:
+        return {"source": "error", "reason": "give places (2 or more), or origins and "
+                                              "destinations (1 or more each)"}
+    from_pts, error = _points(origins, "origins")
+    if error:
+        return error
+    to_pts, error = _points(destinations, "destinations")
+    if error:
+        return error
+    return google_routes.route_matrix(from_pts, to_pts, traffic=traffic,
+                                      depart_at=depart_at or None)
+
+
 # --------------------------------------------------------------------------- #
 # Weather
 # --------------------------------------------------------------------------- #

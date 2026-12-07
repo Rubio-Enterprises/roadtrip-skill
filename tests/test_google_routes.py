@@ -8,7 +8,8 @@ import pytest
 
 from tests.fakenet import FakeNetwork
 from tools import google_routes
-from tools.google_routes import decode_polyline, road_name, roads_of, route_legs, simplify
+from tools.google_routes import (
+    decode_polyline, road_name, roads_of, route_legs, route_matrix, simplify)
 
 KEY = "test-key-0123456789"
 
@@ -273,6 +274,176 @@ class TestRouteWarnings:
         out = route_legs([(35.0 + i / 100.0, -106.0) for i in range(26)])
         assert out["requests"] == 3
         assert out["warnings"] == [self.TOLLS, self.PRIVATE]
+
+
+def origin(i, *label):
+    return (35.0 + i / 100.0, -106.0) + label
+
+
+def destination(j, *label):
+    return (36.0, -107.0 - j / 100.0) + label
+
+
+def matrix_answer(body):
+    """What Google answers for a matrix request: an element per pair, in no
+    particular order, with fields whose value is 0 left out. The drive from
+    origin i to destination j (numbered across the whole call, read back from
+    the coordinates) takes 1000 i + j seconds and ten times as many metres."""
+    elements = []
+    for oi, o in enumerate(body["origins"]):
+        for di, d in enumerate(body["destinations"]):
+            i = round((o["waypoint"]["location"]["latLng"]["latitude"] - 35.0) * 100)
+            j = round((-107.0 - d["waypoint"]["location"]["latLng"]["longitude"]) * 100)
+            element = {"status": {}, "condition": "ROUTE_EXISTS", "originIndex": oi,
+                       "destinationIndex": di, "duration": "%ds" % (1000 * i + j),
+                       "distanceMeters": 10 * (1000 * i + j)}
+            elements.append({k: v for k, v in element.items() if v != 0})
+    return elements[::-1]
+
+
+@pytest.fixture
+def matrix(monkeypatch):
+    """Google's Route Matrix API up and keyed."""
+    net = FakeNetwork({})
+    net.sent = []
+
+    def answer(url):
+        body = json.loads(net.requests[-1].data.decode())
+        net.sent.append(body)
+        return matrix_answer(body)
+
+    net.answers["computeRouteMatrix"] = answer
+    monkeypatch.setattr(google_routes, "urlopen", net)
+    monkeypatch.setenv("GOOGLE_ROUTES_API_KEY", KEY)
+    return net
+
+
+def expected(rows, columns, top=0):
+    return [[1000 * i + j for j in range(columns)] for i in range(top, rows)]
+
+
+class TestRouteMatrix:
+    def test_every_origin_to_every_destination_in_one_request(self, matrix):
+        out = route_matrix([origin(i) for i in range(3)], [destination(j) for j in range(4)])
+        assert out["source"] == "google"
+        assert (out["requests"], out["elements"], out["tier"]) == (1, 12, "essentials")
+        assert out["seconds"] == expected(3, 4)
+        assert out["meters"] == [[10 * s for s in row] for row in expected(3, 4)]
+        assert out["no_route"] == []
+        assert "origin_labels" not in out and "destination_labels" not in out
+
+    def test_asks_for_coordinates_only_with_status_in_the_field_mask(self, matrix):
+        route_matrix([origin(0, "Motel")], [destination(0, "Diner")])
+        body, request = matrix.sent[0], matrix.requests[0]
+        assert body["origins"] == [{"waypoint": {"location": {"latLng": {
+            "latitude": 35.0, "longitude": -106.0}}}}]
+        assert (body["travelMode"], body["routingPreference"]) == ("DRIVE", "TRAFFIC_UNAWARE")
+        assert "Motel" not in request.data.decode() and "Diner" not in request.data.decode()
+        assert {"status", "condition", "originIndex", "destinationIndex", "duration",
+                "distanceMeters"} <= set(request.get_header("X-goog-fieldmask").split(","))
+        assert request.get_header("X-goog-api-key") == KEY and KEY not in request.full_url
+        assert request.full_url.endswith("/distanceMatrix/v2:computeRouteMatrix")
+
+    def test_labels_come_back_in_order_when_any_point_has_one(self, matrix):
+        out = route_matrix([origin(0, "Motel"), origin(1)], [destination(0), destination(1)])
+        assert out["origin_labels"] == ["Motel", None]
+        assert "destination_labels" not in out
+
+    def test_51_places_are_split_into_requests_within_googles_625_elements(self, matrix):
+        out = route_matrix([origin(i) for i in range(51)], [destination(j) for j in range(51)])
+        assert out["source"] == "google"
+        assert (out["requests"], out["elements"]) == (5, 2601)
+        sizes = [len(b["origins"]) * len(b["destinations"]) for b in matrix.sent]
+        assert max(sizes) <= 625 and sum(sizes) == 2601
+        assert out["seconds"] == expected(51, 51)
+
+    def test_a_long_destination_list_is_split_by_columns_too(self, matrix):
+        out = route_matrix([origin(0)], [destination(j) for j in range(700)])
+        assert [len(b["destinations"]) for b in matrix.sent] == [625, 75]
+        assert out["seconds"] == expected(1, 700)
+
+    def test_live_traffic_is_the_pro_tier_in_blocks_of_100(self, matrix):
+        out = route_matrix([origin(i) for i in range(20)], [destination(j) for j in range(20)],
+                           traffic="live", depart_at="2026-12-24T15:00:00Z")
+        assert (out["tier"], out["requests"], out["elements"]) == ("pro", 4, 400)
+        assert all(len(b["origins"]) * len(b["destinations"]) <= 100 for b in matrix.sent)
+        assert {b["routingPreference"] for b in matrix.sent} == {"TRAFFIC_AWARE_OPTIMAL"}
+        assert {b["departureTime"] for b in matrix.sent} == {"2026-12-24T15:00:00Z"}
+        assert out["seconds"] == expected(20, 20)
+
+    def test_more_than_3000_elements_is_refused_before_asking(self, matrix):
+        out = route_matrix([origin(i) for i in range(55)], [destination(j) for j in range(55)])
+        assert out == {"source": "error", "reason": (
+            "55 origins x 55 destinations is 3025 elements; Google computes at most 3000 a "
+            "minute, so ask for fewer origins at a time, a minute apart")}
+        assert matrix.urls == []
+
+    def test_a_pair_google_cannot_route_is_null_and_listed(self, matrix):
+        def answer(url):
+            elements = matrix_answer(json.loads(matrix.requests[-1].data.decode()))
+            for element in elements:
+                pair = (element.get("originIndex", 0), element.get("destinationIndex", 0))
+                if pair == (0, 1):
+                    element.update(condition="ROUTE_NOT_FOUND")
+                    del element["duration"], element["distanceMeters"]
+                if pair == (1, 0):
+                    element.update(status={"code": 3, "message": "bad waypoint"})
+            return elements
+
+        matrix.answers["computeRouteMatrix"] = answer
+        out = route_matrix([origin(0), origin(1)], [destination(0), destination(1)])
+        assert out["seconds"] == [[0, None], [None, 1001]]
+        assert out["meters"] == [[0, None], [None, 10010]]
+        assert out["no_route"] == [[0, 1], [1, 0]]
+
+    def test_a_failure_part_way_keeps_what_google_already_answered(self, matrix):
+        def third_fails(url):
+            body = json.loads(matrix.requests[-1].data.decode())
+            if len(matrix.requests) == 3:
+                return OSError("network unreachable")
+            return matrix_answer(body)
+
+        matrix.answers["computeRouteMatrix"] = third_fails
+        out = route_matrix([origin(i) for i in range(51)], [destination(j) for j in range(51)])
+        assert out["source"] == "error" and "network unreachable" in out["reason"]
+        assert (out["requests"], out["elements"]) == (2, 24 * 51)
+        assert out["seconds"][:24] == expected(24, 51)
+        assert out["seconds"][24:] == [[None] * 51] * 27
+        assert "no_route" not in out
+
+    @pytest.mark.parametrize("args,kwargs,reason", [
+        (([], [destination(0)]), {}, "need >= 1 origin and >= 1 destination"),
+        (([origin(0)], [destination(0)]), {"traffic": "heavy"},
+         "traffic must be 'none' or 'live'"),
+        (([origin(0)], [destination(0)]), {"depart_at": "2026-12-24T15:00:00Z"},
+         "depart_at needs traffic='live'"),
+    ])
+    def test_bad_requests_are_refused_before_asking(self, matrix, args, kwargs, reason):
+        assert route_matrix(*args, **kwargs) == {"source": "error", "reason": reason}
+        assert matrix.urls == []
+
+    def test_no_key_is_an_error_and_google_is_not_asked(self, matrix, monkeypatch):
+        monkeypatch.delenv("GOOGLE_ROUTES_API_KEY")
+        out = route_matrix([origin(0)], [destination(0)])
+        assert out == {"source": "error", "reason": "the server has no GOOGLE_ROUTES_API_KEY"}
+        assert matrix.urls == []
+
+    def test_google_refusal_is_reported_with_its_message_and_never_the_key(self, matrix):
+        import io
+        detail = {"error": {"code": 429, "message": "Quota exceeded for elements per minute "
+                                                "with key " + KEY, "status": "RESOURCE_EXHAUSTED"}}
+        matrix.answers["computeRouteMatrix"] = HTTPError(
+            "https://routes.googleapis.com/", 429, "Too Many Requests", None,
+            io.BytesIO(json.dumps(detail).encode()))
+        out = route_matrix([origin(0)], [destination(0)])
+        assert out["source"] == "error" and out["requests"] == 0
+        assert "HTTP Error 429" in out["reason"] and "elements per minute" in out["reason"]
+        assert KEY not in json.dumps(out)
+
+    def test_an_answer_that_is_not_a_matrix_is_an_error(self, matrix):
+        matrix.answers["computeRouteMatrix"] = {"error": "unexpected"}
+        assert "Google returned no matrix" in route_matrix(
+            [origin(0)], [destination(0)])["reason"]
 
 
 class TestRouteLegsRefusals:
