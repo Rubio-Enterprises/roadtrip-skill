@@ -18,7 +18,8 @@ Configure your MCP host to launch the following command over stdio:
     roadtrip-mcp
 
 Start with `get_planning_guide` for a multi-day plan, or call a data tool directly.
-For example, `route` measures a drive; `route_legs` checks which road Google takes.
+For example, `route` measures a drive; `route_legs` checks which road Google takes;
+`route_matrix` gives Google's drive times between many places at once.
 See the [tool list](mcp_server/README.md) and [gateway setup](INSTALL.md).
 
 ## Contributing

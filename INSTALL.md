@@ -21,7 +21,7 @@ Streamable HTTP. The endpoint is stateless; unlisted non-loopback hosts receive 
 | Variable | Effect when absent |
 | --- | --- |
 | `TOMTOM_API_KEY` | `route` uses OSRM, or estimates if routing is unavailable. |
-| `GOOGLE_ROUTES_API_KEY` | `route_legs` returns an error; there is no substitute engine. Google bills per request. |
+| `GOOGLE_ROUTES_API_KEY` | `route_legs` and `route_matrix` return an error; there is no substitute engine. Google bills `route_legs` per request and `route_matrix` per origin-destination pair. |
 | `NPS_API_KEY` | `park_info` returns search queries for official park information. |
 | `OCM_API_KEY` | Charger lookup attempts Open Charge Map without a personal key; availability is limited. |
 

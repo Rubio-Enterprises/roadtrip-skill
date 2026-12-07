@@ -22,6 +22,7 @@ for network configuration and server-side keys.
 | Question | Tools |
 | --- | --- |
 | Is this place real? How far is the drive? Which road does Google take? | `validate_place`, `route`, `route_legs` |
+| How long is the drive between each pair of many places? | `route_matrix` |
 | What's forecast, or typical for the season? | `weather_forecast`, `weather_climatology` |
 | What does entry cost and when should we book? | `park_info`, `reservation_countdown` |
 | Where can we charge, and will we make the next stop? | `chargers_near`, `ev_corridor` |
@@ -30,8 +31,14 @@ for network configuration and server-side keys.
 | How should we plan or verify the trip? | `get_planning_guide` (topics: `workflow`, `tools`) |
 
 Read `source` before using a figure. For `fallback`, follow the supplied search
-queries and sources. Without a Google key, `route_legs` reports an error instead
-of substituting a different engine.
+queries and sources. Without a Google key, `route_legs` and `route_matrix` report an
+error instead of substituting a different engine.
+
+The routing tools take each point as `[lat, lng]`, `[lat, lng, "label"]` or
+`{lat, lng, label}`. Labels come back in the answer and are never sent to a provider.
+An invalid point or argument is reported by position or field name, without its value.
+`route_legs` with `roads=True` also lists the roads each leg drives on, with the metres
+on each. `route_matrix` reports how many Google requests and billed elements it used.
 
 The `plan_road_trip` prompt accepts an optional `request`. The same workflow and
 tool guide are available as resources at `roadtrip://skill.md` and `roadtrip://reference.md`.

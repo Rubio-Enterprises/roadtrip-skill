@@ -134,9 +134,21 @@ class TestStreamableHttp:
             return [t.name for t in tools.tools], tool_payload(result)
 
         names, exemption = server.session(calls)
-        assert len(names) == 14 and "route_legs" in names
+        assert len(names) == 15 and {"route_legs", "route_matrix"} <= set(names)
         assert exemption == json.loads(json.dumps(
             customs_client.personal_exemption("US", 72, False)))
+
+    def test_an_argument_error_does_not_repeat_the_value(self, server):
+        """A value that fails the schema can be a home's position: the client is
+        told which field is wrong, not what was in it."""
+        async def calls(session):
+            return await session.call_tool(
+                "weather_forecast", {"lat": "36.11111,-115.22222", "lng": 0})
+
+        result = server.session(calls)
+        text = result.content[0].text
+        assert result.isError and "invalid arguments: lat: " in text
+        assert "36.11" not in text and "115.22" not in text
 
     def test_serves_at_slash_mcp(self, server):
         status, _, text = http(server.mcp, body=INITIALIZE)
@@ -187,10 +199,13 @@ class TestStdioIsStillTheDefault:
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    return tool_payload(await session.call_tool(
+                    tools = await session.list_tools()
+                    return [t.name for t in tools.tools], tool_payload(await session.call_tool(
                         "fuel_cost", {"miles": 100, "mpg": 25, "price_per_gal": 5}))
 
-        assert asyncio.run(run())["cost"] == 20.0
+        names, fuel = asyncio.run(run())
+        assert len(names) == 15 and {"route_legs", "route_matrix"} <= set(names)
+        assert fuel["cost"] == 20.0
 
     @pytest.mark.parametrize("flags", [["--port", "9000"], ["--host", "0.0.0.0"],
                                        ["--allowed-host", "gateway.test"]])
