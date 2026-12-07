@@ -8,7 +8,7 @@ import pytest
 
 from tests.fakenet import FakeNetwork
 from tools import google_routes
-from tools.google_routes import decode_polyline, route_legs, simplify
+from tools.google_routes import decode_polyline, road_name, roads_of, route_legs, simplify
 
 KEY = "test-key-0123456789"
 
@@ -156,6 +156,95 @@ class TestLabels:
     def test_unlabelled_stops_keep_the_old_leg_shape(self, google):
         leg = route_legs(SANTA_FE)["legs"][0]
         assert set(leg) == {"meters", "seconds", "path"}
+
+
+def step(meters, instructions):
+    return {"distanceMeters": meters,
+            "navigationInstruction": {"maneuver": "STRAIGHT", "instructions": instructions}}
+
+
+# A made-up leg as Google answers it with steps: six turns, 12.7 km.
+ROADS_LEG = dict(FOURTH_ST_LEG, distanceMeters=12700, steps=[
+    step(150, "Head north on Main St toward 2nd St"),
+    step(350, "Turn right onto 2nd St"),
+    step(200, "Turn left to merge onto I-40 W toward Juniper Gap"),
+    step(9000, "Keep left to stay on I-40 W"),
+    step(400, "Take exit 117 toward Juniper Gap"),
+    step(2600, "Turn left onto Old Hwy 66\nDestination will be on the right"),
+])
+
+
+class TestRoadNames:
+    @pytest.mark.parametrize("instructions,road", [
+        # Examples from Google's Routes API documentation.
+        ("Head southwest on Grant McConachie Wy E", "Grant McConachie Wy E"),
+        ("Continue onto Adam Rd", "Adam Rd"),
+        ("Merge onto PIE via the ramp to Changi Airport\nToll road", "PIE"),
+        ("Turn left toward Frontage Rd", None),
+        ("Slight left (signs for I-90 W/Worcester)\nParts of this road may be closed", None),
+        ("Head southwest\nRestricted usage road", None),
+        ("Take exit 1", None),
+        # Google's other English phrasings.
+        ("Turn right onto Main St", "Main St"),
+        ("Head north on Main St toward 2nd St", "Main St"),
+        ("Keep left at the fork to continue on I-40 W, follow signs for Juniper Gap", "I-40 W"),
+        ("Continue straight to stay on NM-14", "NM-14"),
+        ("Keep right at the fork and merge onto I-17 S", "I-17 S"),
+        ("Continue to follow US-285 N", "US-285 N"),
+        ("At the roundabout, take the 2nd exit onto Old Route 66", "Old Route 66"),
+        ("Turn left onto County Rd 7/Old Hwy 66 (signs for Juniper Gap)",
+         "County Rd 7/Old Hwy 66"),
+        ("Turn left onto The Alameda", "The Alameda"),
+        ("Use the right lane to take exit 52 for US-285 S toward Juniper Gap", None),
+        ("Turn right onto the ramp to I-25 S", None),
+        ("", None),
+        (None, None),
+    ])
+    def test_reads_the_road_a_step_drives_on(self, instructions, road):
+        assert road_name(instructions) == road
+
+    def test_neighbouring_steps_on_one_road_are_joined(self):
+        assert roads_of(ROADS_LEG["steps"]) == [
+            {"road": "Main St", "meters": 150},
+            {"road": "2nd St", "meters": 350},
+            {"road": "I-40 W", "meters": 9200},
+            {"road": None, "meters": 400},
+            {"road": "Old Hwy 66", "meters": 2600},
+        ]
+
+    def test_a_step_without_metres_counts_none(self):
+        assert roads_of([{"navigationInstruction": {"instructions": "Continue onto A St"}},
+                         step(30, "Continue onto A St")]) == [{"road": "A St", "meters": 30}]
+
+    def test_roads_lists_each_legs_roads_with_metres_that_add_up(self, google):
+        google.answers["routes.googleapis.com"] = answer_for([ROADS_LEG, SANTA_FE_LEG])
+        out = route_legs([SANTA_FE[0], (35.5, -106.0), SANTA_FE[1]], roads=True)
+        first, second = out["legs"]
+        assert [r["road"] for r in first["roads"]] == [
+            "Main St", "2nd St", "I-40 W", None, "Old Hwy 66"]
+        assert sum(r["meters"] for r in first["roads"]) == first["meters"] == 12700
+        assert second["roads"] == []  # Google sent this leg no steps
+        assert first["path"] and first["seconds"] == 85
+
+    def test_asks_for_english_turn_instructions_only_with_roads(self, google):
+        route_legs(SANTA_FE)
+        route_legs(SANTA_FE, roads=True)
+        plain, roads = google.requests
+        assert "steps" not in plain.get_header("X-goog-fieldmask")
+        assert "languageCode" not in google.sent[0]
+        mask = roads.get_header("X-goog-fieldmask").split(",")
+        assert {"routes.legs.steps.distanceMeters",
+                "routes.legs.steps.navigationInstruction"} <= set(mask)
+        assert "routes.legs.polyline.encodedPolyline" in mask
+        assert google.sent[1]["languageCode"] == "en-US"
+
+    def test_roads_keep_the_billing_tier(self, google):
+        assert route_legs(SANTA_FE, roads=True)["tier"] == "essentials"
+        assert route_legs(SANTA_FE, roads=True, traffic="live")["tier"] == "pro"
+
+    def test_without_roads_a_leg_has_no_roads(self, google):
+        google.answers["routes.googleapis.com"] = answer_for([ROADS_LEG])
+        assert "roads" not in route_legs(SANTA_FE)["legs"][0]
 
 
 class TestRouteWarnings:

@@ -164,15 +164,16 @@ def route_legs(waypoints: list,
                traffic: Literal["none", "live"] = "none",
                depart_at: str = "",
                path_tolerance_m: float = 10.0,
-               max_intermediates: int = 10) -> dict:
+               max_intermediates: int = 10,
+               roads: bool = False) -> dict:
     """Which road Google takes between stops: each leg's metres, seconds and
     path from Google's Routes API, the engine behind the Google Maps app.
 
     waypoints: ordered points with a stop at each, each [lat, lng],
     [lat, lng, "label"] or {lat, lng, label}. Returns {source: 'google',
     traffic, requests, tier, meters, seconds, warnings, legs: [{meters,
-    seconds, path: [[lat, lng], ...], from_label?, to_label?}]}, one leg per
-    pair of neighbours. A label is your name for a stop: it comes back on the
+    seconds, path: [[lat, lng], ...], from_label?, to_label?, roads?}]}, one
+    leg per pair of neighbours. A label is your name for a stop: it comes back on the
     legs that start or end there and is never sent to Google. Use it to check
     that a route follows a chosen road (compare each path with the road's
     line), or for Google's own drive times.
@@ -181,6 +182,15 @@ def route_legs(waypoints: list,
     words and each given once (tolls, private or restricted roads). Google
     does not say which leg a warning is about: to find it, ask again for part
     of the route. An empty list means Google attached none.
+
+    roads=True adds roads to each leg: [{road, meters}], the roads the leg
+    drives on in order, with the metres on each, e.g. [{road: 'I-40 W',
+    meters: 81200}, {road: null, meters: 400}, {road: 'Historic Rte 66', ...}].
+    The names are Google's own, read from its English turn instructions;
+    road null is a stretch whose instruction names no road (a ramp, an
+    unnamed road, a turn 'toward' a road). Cost: Google does not count turn
+    instructions as a Pro feature, so the tier and price per request stay the
+    same; the answer grows by a few entries per leg. Off by default.
 
     traffic='none' gives Google's typical time with no live traffic, and is
     the mode to check roads with. traffic='live' is the app's own mode:
@@ -200,7 +210,8 @@ def route_legs(waypoints: list,
         return error
     return google_routes.route_legs(
         pts, traffic=traffic, depart_at=depart_at or None,
-        path_tolerance_m=path_tolerance_m, max_intermediates=max_intermediates)
+        path_tolerance_m=path_tolerance_m, max_intermediates=max_intermediates,
+        roads=roads)
 
 
 # --------------------------------------------------------------------------- #

@@ -7,6 +7,8 @@ waypoints as stops and returns each leg's metres, seconds and path. The path
 is what `route` cannot give: it shows which road each leg takes, so a caller
 can check that a route stays on a chosen road. The answer also carries the
 warnings Google attaches to the route (tolls, private roads and the like).
+On request, each leg also lists the roads it drives on, read from the road
+names in Google's own turn instructions.
 
 Needs GOOGLE_ROUTES_API_KEY in the environment. Without it, or when Google
 refuses, the answer is {"source": "error", "reason": ...}: there is no other
@@ -23,12 +25,17 @@ CLI:
 import json
 import math
 import os
+import re
 import sys
 from urllib.request import Request, urlopen
 
 URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 FIELDS = ",".join(["routes.warnings"] + ["routes.legs." + f for f in (
     "distanceMeters", "duration", "staticDuration", "polyline.encodedPolyline")])
+# Each turn's metres and instruction. Not a Pro or Enterprise feature in Google's
+# SKU list, so asking for them keeps the request's tier.
+STEP_FIELDS = "routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction"
+ROADS_LANGUAGE = "en-US"    # road_name reads English instructions
 MAX_INTERMEDIATES = 25      # Google's limit per request
 ESSENTIALS_INTERMEDIATES = 10
 TRAFFIC = {"none": "TRAFFIC_UNAWARE", "live": "TRAFFIC_AWARE_OPTIMAL"}
@@ -94,6 +101,39 @@ def simplify(points, tolerance_m):
     return [p for p, kept in zip(points, keep) if kept]
 
 
+# Google's English instructions name the road a step drives on after "onto",
+# "stay on", "continue on", "continue to follow" or "Head <way> on", and end
+# the name before "toward", "via", a comma, "(" or "and".
+_ROAD = re.compile(
+    r"(?:\bonto|\b(?:stay|continue) on|\bcontinue to follow|^head [\w-]+ on)\s+"
+    r"(.+?)(?=\s+toward\b|\s+via\b|\s*,|\s*\(|\s+and\b|$)", re.IGNORECASE)
+
+
+def road_name(instructions):
+    """The road a step drives on, from the first line of Google's English
+    instruction: "Merge onto I-40 W via the ramp to ..." -> "I-40 W". None
+    when the instruction names no road: a ramp ("Take exit 12", "onto the
+    ramp to ..."), a turn "toward" a road, or an unnamed road."""
+    first = (instructions or "").split("\n", 1)[0].strip()
+    names = _ROAD.findall(first)
+    name = names[-1].strip() if names else ""
+    return name if name and not name.startswith("the ") else None
+
+
+def roads_of(steps):
+    """A leg's steps -> [{"road", "meters"}] in driving order, with neighbouring
+    steps on the same road (or on no named road) joined."""
+    stretches = []
+    for step in steps:
+        road = road_name((step.get("navigationInstruction") or {}).get("instructions"))
+        meters = int(step.get("distanceMeters") or 0)
+        if stretches and stretches[-1]["road"] == road:
+            stretches[-1]["meters"] += meters
+        else:
+            stretches.append({"road": road, "meters": meters})
+    return stretches
+
+
 def _waypoint(point):
     return {"location": {"latLng": {"latitude": point[0], "longitude": point[1]}}}
 
@@ -102,7 +142,7 @@ def _seconds(text):
     return round(float(str(text or "0s").rstrip("s")))
 
 
-def _ask(points, key, preference, depart_at, timeout):
+def _ask(points, key, preference, depart_at, timeout, roads=False):
     body = {
         "origin": _waypoint(points[0]),
         "destination": _waypoint(points[-1]),
@@ -113,10 +153,12 @@ def _ask(points, key, preference, depart_at, timeout):
     }
     if depart_at:
         body["departureTime"] = depart_at
+    if roads:
+        body["languageCode"] = ROADS_LANGUAGE
     request = Request(URL, data=json.dumps(body).encode(), headers={
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": FIELDS,
+        "X-Goog-FieldMask": FIELDS + ("," + STEP_FIELDS if roads else ""),
     })
     with urlopen(request, timeout=timeout) as response:
         data = json.loads(response.read().decode())
@@ -148,15 +190,16 @@ def _labels(points):
 
 
 def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
-               max_intermediates=ESSENTIALS_INTERMEDIATES, timeout=30):
+               max_intermediates=ESSENTIALS_INTERMEDIATES, roads=False, timeout=30):
     """waypoints: list of (lat, lng) or (lat, lng, label), driven in order with
     a stop at each. A label is the caller's name for the stop: it is returned
     on the legs as from_label / to_label and never sent to Google.
 
     Returns {"source": "google", "traffic", "requests", "tier", "meters",
     "seconds", "warnings": [text, ...], "legs": [{"meters", "seconds",
-    "path": [[lat, lng], ...], "from_label"?, "to_label"?}]}, one leg per pair
-    of neighbouring waypoints.
+    "path": [[lat, lng], ...], "from_label"?, "to_label"?, "roads"?}]}, one
+    leg per pair of neighbouring waypoints. roads=True adds each leg's
+    [{"road", "meters"}] (see roads_of) at the same billing tier.
     "warnings" is Google's own wording, each given once; Google does not say
     which leg a warning is about. "seconds" follows `traffic`:
     "none" is Google's typical time with no live traffic, "live" is the app's
@@ -179,7 +222,7 @@ def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
     for start in range(0, len(waypoints) - 1, per_request):
         points = waypoints[start:start + per_request + 1]
         try:
-            answer, warned = _ask(points, key, TRAFFIC[traffic], depart_at, timeout)
+            answer, warned = _ask(points, key, TRAFFIC[traffic], depart_at, timeout, roads)
         except Exception as error:  # bad key / quota / network blocked / no route
             return {"source": "error", "requests": requests,
                     "reason": "Google unavailable: %s" % _failure(error, key)}
@@ -196,6 +239,8 @@ def route_legs(waypoints, traffic="none", depart_at=None, path_tolerance_m=10.0,
                                 ("to_label", labels[len(legs) + 1])):
                 if label is not None:
                     out[name] = label
+            if roads:
+                out["roads"] = roads_of(leg.get("steps") or [])
             legs.append(out)
     pro = traffic == "live" or per_request - 1 > ESSENTIALS_INTERMEDIATES
     return {

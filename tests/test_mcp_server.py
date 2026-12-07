@@ -118,10 +118,17 @@ class TestDelegation:
 
         monkeypatch.setattr(srv.google_routes, "route_legs", fake_legs)
         out = call("route_legs", {"waypoints": [[35.19, -111.65], [35.25, -112.19]],
-                                  "traffic": "live", "max_intermediates": 25})
+                                  "traffic": "live", "max_intermediates": 25,
+                                  "roads": True})
         assert out["source"] == "google"
         assert seen == {"pts": [(35.19, -111.65), (35.25, -112.19)], "traffic": "live",
-                        "depart_at": None, "path_tolerance_m": 10.0, "max_intermediates": 25}
+                        "depart_at": None, "path_tolerance_m": 10.0, "max_intermediates": 25,
+                        "roads": True}
+
+    def test_route_legs_leaves_roads_off_by_default(self, google):
+        out = call("route_legs", {"waypoints": [[35.19, -111.65], [35.25, -112.19]]})
+        assert "roads" not in out["legs"][0]
+        assert "steps" not in google.requests[0].get_header("X-goog-fieldmask")
 
     def test_route_legs_without_a_server_key_says_so(self, monkeypatch):
         monkeypatch.delenv("GOOGLE_ROUTES_API_KEY", raising=False)
