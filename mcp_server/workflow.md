@@ -26,7 +26,8 @@
   next morning. If a day fails, cut a stop, add a night or pick a closer overnight.
 - Read the routing source. TomTom gives typical-traffic times; public OSRM times can run
   19–34% long. Don't cut a stop on OSRM time alone. A great-circle fallback is an estimate:
-  cross-check it. For a specific road, compare the Google leg paths with its actual line.
+  cross-check it. For a specific road, compare the Google leg paths with its actual line;
+  `route_legs` with `roads=True` also names the roads each leg drives on.
   A router finding a path is not evidence that the road will be open.
 - Check the travel date against park alerts and state DOT/511 (Caltrans in California).
   Typical closures are prompts to check, not opening dates: Going-to-the-Sun ~mid-Oct

@@ -173,10 +173,10 @@ def route_legs(waypoints: list,
     [lat, lng, "label"] or {lat, lng, label}. Returns {source: 'google',
     traffic, requests, tier, meters, seconds, warnings, legs: [{meters,
     seconds, path: [[lat, lng], ...], from_label?, to_label?, roads?}]}, one
-    leg per pair of neighbours. A label is your name for a stop: it comes back on the
-    legs that start or end there and is never sent to Google. Use it to check
-    that a route follows a chosen road (compare each path with the road's
-    line), or for Google's own drive times.
+    leg per pair of neighbours. A label is your name for a stop: it comes
+    back on the legs that start or end there and is never sent to Google.
+    Use it to check that a route follows a chosen road (compare each path
+    with the road's line), or for Google's own drive times.
 
     warnings is the list of alerts Google attaches to the route, in its own
     words and each given once (tolls, private or restricted roads). Google

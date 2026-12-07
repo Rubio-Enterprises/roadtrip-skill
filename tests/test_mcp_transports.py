@@ -199,10 +199,13 @@ class TestStdioIsStillTheDefault:
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    return tool_payload(await session.call_tool(
+                    tools = await session.list_tools()
+                    return [t.name for t in tools.tools], tool_payload(await session.call_tool(
                         "fuel_cost", {"miles": 100, "mpg": 25, "price_per_gal": 5}))
 
-        assert asyncio.run(run())["cost"] == 20.0
+        names, fuel = asyncio.run(run())
+        assert len(names) == 15 and {"route_legs", "route_matrix"} <= set(names)
+        assert fuel["cost"] == 20.0
 
     @pytest.mark.parametrize("flags", [["--port", "9000"], ["--host", "0.0.0.0"],
                                        ["--allowed-host", "gateway.test"]])
