@@ -232,9 +232,9 @@ def route_legs(
 
 @mcp.tool()
 def route_matrix(
-    places: list = [],
-    origins: list = [],
-    destinations: list = [],
+    places: list = [],  # noqa: B006 - part of the published tool schema; never mutated
+    origins: list = [],  # noqa: B006 - part of the published tool schema; never mutated
+    destinations: list = [],  # noqa: B006 - part of the published tool schema; never mutated
     traffic: Literal['none', 'live'] = 'none',
     depart_at: str = '',
 ) -> dict:
@@ -344,7 +344,7 @@ def park_info(query: str) -> dict:
 
 
 @mcp.tool()
-def reservation_countdown(arrival_date: str, items: list[dict] = []) -> dict:
+def reservation_countdown(arrival_date: str, items: list[dict] = []) -> dict:  # noqa: B006 - published tool schema; never mutated
     """Work BACKWARDS from an arrival date (YYYY-MM-DD) to 'book by' deadlines —
     the reservation-countdown discipline that separates an executable trip from
     a wish list.

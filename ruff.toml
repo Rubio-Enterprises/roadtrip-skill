@@ -7,6 +7,11 @@ extend = "/opt/standards/config/ruff.toml"
 # pyupgrade rewrite the code to syntax 3.10 cannot run.
 target-version = "py310"
 
+# The clients in tools/ stay runnable as standalone scripts on Python 3.8+ (see AGENTS.md), so
+# lint and format them for 3.8.
+[per-file-target-version]
+"tools/*.py" = "py38"
+
 [lint]
 # The route fallback's note says "great-circle × 1.25"; that text is part of its payload.
 allowed-confusables = ["×"]
@@ -16,6 +21,3 @@ allowed-confusables = ["×"]
 # opens only https URLs built from a fixed API base, or the forecast link api.weather.gov
 # returns (S310).
 "tools/*.py" = ["S310", "T201"]
-# FastMCP builds each tool's input schema from these signatures: the [] defaults are part of
-# the public schema, and no tool mutates them.
-"mcp_server/server.py" = ["B006"]
