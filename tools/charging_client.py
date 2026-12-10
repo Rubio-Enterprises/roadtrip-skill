@@ -25,48 +25,59 @@ try:
 except ImportError:
     from tools.web_search import fallback
 
-OCM = "https://api.openchargemap.io/v3/poi/"
-UA = {"User-Agent": "roadtrip-navigator/1.0"}
+OCM = 'https://api.openchargemap.io/v3/poi/'
+UA = {'User-Agent': 'roadtrip-navigator/1.0'}
 SAFE_FRACTION = 0.7  # don't plan a leg longer than 70% of usable range
 
 
 def chargers_near(lat, lng, distance_mi=25, min_kw=50, limit=8, timeout=8):
     params = {
-        "output": "json", "latitude": lat, "longitude": lng,
-        "distance": distance_mi, "distanceunit": "Miles",
-        "maxresults": limit, "compact": "true", "verbose": "false",
+        'output': 'json',
+        'latitude': lat,
+        'longitude': lng,
+        'distance': distance_mi,
+        'distanceunit': 'Miles',
+        'maxresults': limit,
+        'compact': 'true',
+        'verbose': 'false',
     }
-    key = os.environ.get("OCM_API_KEY")
+    key = os.environ.get('OCM_API_KEY')
     if key:
-        params["key"] = key
+        params['key'] = key
     try:
-        url = OCM + "?" + urlencode(params)
+        url = OCM + '?' + urlencode(params)
         with urlopen(Request(url, headers=UA), timeout=timeout) as r:
             data = json.loads(r.read().decode())
         out = []
         for poi in data:
-            ai = poi.get("AddressInfo") or {}
-            conns = poi.get("Connections") or []
-            kw = max([c.get("PowerKW") or 0 for c in conns] or [0])
+            ai = poi.get('AddressInfo') or {}
+            conns = poi.get('Connections') or []
+            kw = max([c.get('PowerKW') or 0 for c in conns] or [0])
             if kw and kw < min_kw:
                 continue
-            out.append({
-                "name": ai.get("Title"),
-                "town": ai.get("Town"),
-                "lat": ai.get("Latitude"),
-                "lng": ai.get("Longitude"),
-                "powerKW": kw or None,
-                "type": "charge",
-            })
+            out.append(
+                {
+                    'name': ai.get('Title'),
+                    'town': ai.get('Town'),
+                    'lat': ai.get('Latitude'),
+                    'lng': ai.get('Longitude'),
+                    'powerKW': kw or None,
+                    'type': 'charge',
+                }
+            )
         if out:
-            return {"source": "openchargemap", "chargers": out}
-        return fallback("OCM returned no >=%dkW chargers nearby" % min_kw,
-                        ["fast EV chargers near %.3f,%.3f" % (lat, lng)],
-                        ["https://www.plugshare.com", "https://abetterrouteplanner.com"])
+            return {'source': 'openchargemap', 'chargers': out}
+        return fallback(
+            'OCM returned no >=%dkW chargers nearby' % min_kw,
+            ['fast EV chargers near %.3f,%.3f' % (lat, lng)],
+            ['https://www.plugshare.com', 'https://abetterrouteplanner.com'],
+        )
     except Exception as e:
-        return fallback("Open Charge Map error: %s" % e,
-                        ["fast EV chargers near %.3f,%.3f" % (lat, lng)],
-                        ["https://www.plugshare.com", "https://abetterrouteplanner.com"])
+        return fallback(
+            'Open Charge Map error: %s' % e,
+            ['fast EV chargers near %.3f,%.3f' % (lat, lng)],
+            ['https://www.plugshare.com', 'https://abetterrouteplanner.com'],
+        )
 
 
 def leg_ok(leg_miles, usable_range_miles, safe_fraction=SAFE_FRACTION):
@@ -74,13 +85,15 @@ def leg_ok(leg_miles, usable_range_miles, safe_fraction=SAFE_FRACTION):
     limit = usable_range_miles * safe_fraction
     ok = leg_miles <= limit
     return {
-        "legMiles": leg_miles,
-        "usableRange": usable_range_miles,
-        "safeLegLimit": round(limit, 1),
-        "ok": ok,
-        "advice": ("fine on a full charge" if ok else
-                   "exceeds %.0f%% of range — plan a charging stop mid-leg"
-                   % (safe_fraction * 100)),
+        'legMiles': leg_miles,
+        'usableRange': usable_range_miles,
+        'safeLegLimit': round(limit, 1),
+        'ok': ok,
+        'advice': (
+            'fine on a full charge'
+            if ok
+            else 'exceeds %.0f%% of range — plan a charging stop mid-leg' % (safe_fraction * 100)
+        ),
     }
 
 
@@ -97,12 +110,12 @@ def _expand_legs(legs):
     """
     flat = []
     for leg in legs:
-        miles = float(leg.get("miles") or 0)
-        stops = [s for s in (leg.get("stops") or []) if s]
+        miles = float(leg.get('miles') or 0)
+        stops = [s for s in (leg.get('stops') or []) if s]
         if not stops or miles <= 0:
             flat.append(dict(leg))
             continue
-        fracs = [s.get("frac") for s in stops]
+        fracs = [s.get('frac') for s in stops]
         usable = all(isinstance(f, (int, float)) and 0 < f < 1 for f in fracs)
         if usable and list(fracs) != sorted(fracs):
             usable = False
@@ -111,26 +124,38 @@ def _expand_legs(legs):
             fracs = [(i + 1.0) / (n + 1.0) for i in range(n)]
         cuts = [0.0] + [float(f) for f in fracs] + [1.0]
         for i, stop in enumerate(stops):
-            flat.append({
-                "to": stop.get("name") or "charging stop",
-                "miles": (cuts[i + 1] - cuts[i]) * miles,
-                "charger": True,
-                "chargerKW": stop.get("powerKW"),
-                "midLeg": True,
-                "dayIndex": leg.get("dayIndex"),
-            })
-        flat.append({
-            "to": leg.get("to"),
-            "miles": (cuts[-1] - cuts[-2]) * miles,
-            "charger": bool(leg.get("charger")),
-            "chargerKW": leg.get("chargerKW"),
-            "dayIndex": leg.get("dayIndex"),
-        })
+            flat.append(
+                {
+                    'to': stop.get('name') or 'charging stop',
+                    'miles': (cuts[i + 1] - cuts[i]) * miles,
+                    'charger': True,
+                    'chargerKW': stop.get('powerKW'),
+                    'midLeg': True,
+                    'dayIndex': leg.get('dayIndex'),
+                }
+            )
+        flat.append(
+            {
+                'to': leg.get('to'),
+                'miles': (cuts[-1] - cuts[-2]) * miles,
+                'charger': bool(leg.get('charger')),
+                'chargerKW': leg.get('chargerKW'),
+                'dayIndex': leg.get('dayIndex'),
+            }
+        )
     return flat
 
 
-def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
-             buffer_soc=10, max_charge_soc=90, winter_derate=0.0, mid_target=80):
+def corridor(
+    legs,
+    usable_range_miles,
+    start_soc=90,
+    min_soc=10,
+    buffer_soc=10,
+    max_charge_soc=90,
+    winter_derate=0.0,
+    mid_target=80,
+):
     """Simulate state-of-charge (SoC) along an EV route ("充电走廊精算").
 
     legs: ordered list of dicts: {"to": str, "miles": float,
@@ -152,7 +177,7 @@ def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
     """
     eff_range = usable_range_miles * (1.0 - winter_derate)
     if eff_range <= 0:
-        return {"source": "error", "reason": "non-positive effective range"}
+        return {'source': 'error', 'reason': 'non-positive effective range'}
 
     def pct_for_miles(mi):
         return (mi / eff_range) * 100.0
@@ -163,24 +188,24 @@ def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
     warnings = []
 
     for i, leg in enumerate(legs):
-        miles = float(leg.get("miles") or 0)
+        miles = float(leg.get('miles') or 0)
         depart_soc = soc
         need_pct = pct_for_miles(miles)
         arrive_soc = depart_soc - need_pct
 
         leg_rec = {
-            "to": leg.get("to"),
-            "miles": round(miles, 1),
-            "departSoC": round(depart_soc),
-            "arriveSoC": round(arrive_soc),
-            "ok": arrive_soc >= min_soc,
-            "charger": bool(leg.get("charger")),
-            "chargerKW": leg.get("chargerKW"),
+            'to': leg.get('to'),
+            'miles': round(miles, 1),
+            'departSoC': round(depart_soc),
+            'arriveSoC': round(arrive_soc),
+            'ok': arrive_soc >= min_soc,
+            'charger': bool(leg.get('charger')),
+            'chargerKW': leg.get('chargerKW'),
         }
-        if leg.get("midLeg"):
-            leg_rec["midLeg"] = True
-        if leg.get("dayIndex") is not None:
-            leg_rec["dayIndex"] = leg.get("dayIndex")
+        if leg.get('midLeg'):
+            leg_rec['midLeg'] = True
+        if leg.get('dayIndex') is not None:
+            leg_rec['dayIndex'] = leg.get('dayIndex')
         if arrive_soc < min_soc:
             short_by = (min_soc - arrive_soc) / 100.0 * eff_range
             # How many extra mid-leg charges would make this sub-leg work:
@@ -188,13 +213,21 @@ def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
             # on a max_charge top-up, always keeping the min_soc floor.
             first = max(0.0, (depart_soc - min_soc)) / 100.0 * eff_range
             chunk = max(1.0, (max_charge_soc - min_soc) / 100.0 * eff_range)
-            leg_rec["shortByMiles"] = round(short_by)
-            leg_rec["stopsNeeded"] = max(1, math.ceil((miles - first) / chunk))
-            leg_rec["note"] = ("WON'T MAKE IT on this charge — short by ~%d %s; "
-                               "add a charging stop mid-leg." % (round(short_by), "mi"))
-            warnings.append("Leg to %s arrives at %d%% (below %d%% buffer)%s"
-                            % (leg.get("to"), round(arrive_soc), min_soc,
-                               " — winter derate applied" if winter_derate else ""))
+            leg_rec['shortByMiles'] = round(short_by)
+            leg_rec['stopsNeeded'] = max(1, math.ceil((miles - first) / chunk))
+            leg_rec['note'] = (
+                "WON'T MAKE IT on this charge — short by ~%d %s; "
+                'add a charging stop mid-leg.' % (round(short_by), 'mi')
+            )
+            warnings.append(
+                'Leg to %s arrives at %d%% (below %d%% buffer)%s'
+                % (
+                    leg.get('to'),
+                    round(arrive_soc),
+                    min_soc,
+                    ' — winter derate applied' if winter_derate else '',
+                )
+            )
         soc = max(arrive_soc, 0.0)
 
         # Decide a charge at this stop. A mid-leg fast stop charges just enough
@@ -202,8 +235,8 @@ def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
         # plugged in for the night, so it fills to the max charge target.
         nxt = legs[i + 1] if i + 1 < len(legs) else None
         if nxt is not None:
-            if leg.get("midLeg"):
-                next_need = pct_for_miles(float(nxt.get("miles") or 0))
+            if leg.get('midLeg'):
+                next_need = pct_for_miles(float(nxt.get('miles') or 0))
                 # A DC fast stop tops up to ~80% (charging is fast up to there);
                 # "charge to just above what the next hop needs" reads as absurd
                 # ("charge to 21%") when stops sit close. Floor it at mid_target,
@@ -213,45 +246,51 @@ def corridor(legs, usable_range_miles, start_soc=90, min_soc=10,
             else:
                 target = max_charge_soc
             if target > soc:
-                leg_rec["chargeTargetPct"] = round(target)
-                if leg.get("charger"):
-                    leg_rec["chargeTo"] = round(target)
-                    kw = leg.get("chargerKW")
-                    leg_rec["chargeNote"] = ("charge to ~%d%%%s before the next leg"
-                                             % (round(target),
-                                                " (%dkW)" % kw if kw else ""))
+                leg_rec['chargeTargetPct'] = round(target)
+                if leg.get('charger'):
+                    leg_rec['chargeTo'] = round(target)
+                    kw = leg.get('chargerKW')
+                    leg_rec['chargeNote'] = 'charge to ~%d%%%s before the next leg' % (
+                        round(target),
+                        ' (%dkW)' % kw if kw else '',
+                    )
                     soc = target
                 else:
-                    leg_rec["chargeTo"] = None
-                    leg_rec["chargeNote"] = ("NO charger here but you need ~%d%% for "
-                                             "the next leg — find one nearby." % round(target))
-                    warnings.append("No charger at %s but next leg needs a top-up."
-                                    % leg.get("to"))
+                    leg_rec['chargeTo'] = None
+                    leg_rec['chargeNote'] = (
+                        'NO charger here but you need ~%d%% for '
+                        'the next leg — find one nearby.' % round(target)
+                    )
+                    warnings.append('No charger at %s but next leg needs a top-up.' % leg.get('to'))
         out_legs.append(leg_rec)
 
     return {
-        "source": "model",
-        "usableRange": usable_range_miles,
-        "effectiveRange": round(eff_range, 1),
-        "winterDerate": winter_derate,
-        "assumptions": {"startSoC": start_soc, "minSoC": min_soc,
-                        "bufferSoC": buffer_soc, "maxChargeSoC": max_charge_soc},
-        "legs": out_legs,
-        "warnings": warnings,
-        "note": "Linear range model for planning only — verify with ABRP / the car's planner.",
+        'source': 'model',
+        'usableRange': usable_range_miles,
+        'effectiveRange': round(eff_range, 1),
+        'winterDerate': winter_derate,
+        'assumptions': {
+            'startSoC': start_soc,
+            'minSoC': min_soc,
+            'bufferSoC': buffer_soc,
+            'maxChargeSoC': max_charge_soc,
+        },
+        'legs': out_legs,
+        'warnings': warnings,
+        'note': "Linear range model for planning only — verify with ABRP / the car's planner.",
     }
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--leg":
+if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--leg':
         print(json.dumps(leg_ok(float(sys.argv[2]), float(sys.argv[3])), indent=2))
-    elif len(sys.argv) > 1 and sys.argv[1] == "--corridor":
+    elif len(sys.argv) > 1 and sys.argv[1] == '--corridor':
         # demo: 280-mi EV, a few legs, one stop without a charger
         demo = [
-            {"to": "Tacoma, WA", "miles": 35, "charger": True, "chargerKW": 150},
-            {"to": "Bellingham, WA", "miles": 130, "charger": True, "chargerKW": 250},
-            {"to": "Vancouver, BC", "miles": 55, "charger": True, "chargerKW": 100},
-            {"to": "Whistler, BC", "miles": 80, "charger": False, "chargerKW": None},
+            {'to': 'Tacoma, WA', 'miles': 35, 'charger': True, 'chargerKW': 150},
+            {'to': 'Bellingham, WA', 'miles': 130, 'charger': True, 'chargerKW': 250},
+            {'to': 'Vancouver, BC', 'miles': 55, 'charger': True, 'chargerKW': 100},
+            {'to': 'Whistler, BC', 'miles': 80, 'charger': False, 'chargerKW': None},
         ]
         print(json.dumps(corridor(demo, 280, winter_derate=0.0), indent=2))
     else:

@@ -41,7 +41,7 @@ class FakeNetwork:
                 if isinstance(answer, Exception):
                     raise answer
                 return _Response(answer)
-        raise OSError("no fake answer for this URL")
+        raise OSError('no fake answer for this URL')
 
     def hosts(self):
-        return [u.split("/")[2] for u in self.urls]
+        return [u.split('/')[2] for u in self.urls]
