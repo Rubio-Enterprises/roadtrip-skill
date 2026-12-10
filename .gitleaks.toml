@@ -1,0 +1,10 @@
+# Repository Gitleaks exceptions; shared rules come from @rubio-enterprises/standards.
+[extend]
+path = "/opt/standards/config/gitleaks.toml"
+
+# The offline tests set this fake key to prove that no payload or error repeats a key.
+[[allowlists]]
+description = "the fake API key of the offline tests"
+condition = "AND"
+paths = ['''^tests/''']
+regexes = ['''^test-key-0123456789$''']

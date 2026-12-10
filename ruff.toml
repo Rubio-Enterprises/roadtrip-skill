@@ -1,0 +1,23 @@
+# Ruff settings. The shared floor comes from @rubio-enterprises/standards; add this repository's
+# exceptions below in Ruff's own syntax (lint.extend-select, lint.extend-per-file-ignores,
+# extend-exclude); a scalar such as target-version set here wins.
+extend = "/opt/standards/config/ruff.toml"
+
+# The package supports Python 3.10 (requires-python); the shared floor's py313 would let
+# pyupgrade rewrite the code to syntax 3.10 cannot run.
+target-version = "py310"
+
+# The clients in tools/ stay runnable as standalone scripts on Python 3.8+ (see AGENTS.md), so
+# lint and format them for 3.8.
+[per-file-target-version]
+"tools/*.py" = "py38"
+
+[lint]
+# The route fallback's note says "great-circle × 1.25"; that text is part of its payload.
+allowed-confusables = ["×"]
+
+[lint.extend-per-file-ignores]
+# Each client is also a standalone script whose __main__ block prints its result (T201). It
+# opens only https URLs built from a fixed API base, or the forecast link api.weather.gov
+# returns (S310).
+"tools/*.py" = ["S310", "T201"]

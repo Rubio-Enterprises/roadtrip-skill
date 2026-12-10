@@ -10,3 +10,6 @@ gha-creds-*.json
 
 .venv
 .DS_Store
+node_modules/
+reports/
+.env

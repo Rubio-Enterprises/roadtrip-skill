@@ -1,17 +1,22 @@
 # Develop and verify the server
 
-Use uv from the repository root. The package needs Python 3.10+ and the MCP SDK;
-pytest is the dev extra. No credentials are needed for these checks.
+Every command runs in the repository's dev image through `just`; the host needs Docker,
+Compose, just and git. In a fresh checkout run `just build-dev`, then `just setup`. The
+package needs Python 3.10+ and the MCP SDK; no credentials are needed for these checks.
 
-    uv run --no-project --with-editable ".[dev]" python -m pytest tests/ -q
-    uv run --no-project --with-editable . roadtrip-mcp --help
-    uv build
+    just check
+    just test
+    just exec uv run --frozen roadtrip-mcp --help
+    just exec uv build
+
+`just test` writes a JUnit report to `reports/test/`; `uv build` writes the wheel to `dist/`.
 
 Data clients live in `tools/`; Hatch copies them into `mcp_server/_vendor/tools/`
 in the wheel. The two guide documents live in the package itself. When changing
-packaging, run `uvx --from /absolute/path/to/candidate.whl roadtrip-mcp` from outside
-the checkout through a stdio MCP client. Initialize, list tools, read each guide and
-call a keyless tool. Checkout-only tests cannot detect missing wheel contents.
+packaging, open `just shell` and run `uvx --from /absolute/path/to/candidate.whl roadtrip-mcp`
+from a directory outside the checkout through a stdio MCP client. Initialize, list tools,
+read each guide and call a keyless tool. Checkout-only tests cannot detect missing wheel
+contents.
 
 `tests/test_mcp_server.py` checks tool schemas and delegation. The transport tests
 start real stdio and HTTP subprocesses, including the gateway Host allowlist and

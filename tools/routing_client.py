@@ -28,19 +28,19 @@ try:
 except ImportError:  # when imported as tools.web_search
     from tools.web_search import fallback
 
-TOMTOM = "https://api.tomtom.com/routing/1/calculateRoute/"
-OSRM = "https://router.project-osrm.org/route/v1/driving/"
+TOMTOM = 'https://api.tomtom.com/routing/1/calculateRoute/'
+OSRM = 'https://router.project-osrm.org/route/v1/driving/'
 KM_PER_MILE = 1.60934
 ROAD_FACTOR = 1.25  # straight-line → driving distance fudge factor for fallback
-AVG_MPH = 55        # fallback average speed incl. stops
+AVG_MPH = 55  # fallback average speed incl. stops
 
 
 def _fmt_time(hours):
     h = int(hours)
-    m = int(round((hours - h) * 60))
+    m = round((hours - h) * 60)
     if m == 60:
         h, m = h + 1, 0
-    return "%dh%02dm" % (h, m)
+    return f'{h}h{m:02d}m'
 
 
 def haversine_miles(a, b):
@@ -53,29 +53,29 @@ def haversine_miles(a, b):
 def _routed(source, meters, seconds):
     hours = seconds / 3600.0
     return {
-        "source": source,
-        "miles": round(meters / 1000.0 / KM_PER_MILE, 1),
-        "driveTime": _fmt_time(hours),
-        "hours": round(hours, 2),
+        'source': source,
+        'miles': round(meters / 1000.0 / KM_PER_MILE, 1),
+        'driveTime': _fmt_time(hours),
+        'hours': round(hours, 2),
     }
 
 
 def _tomtom(waypoints, key, timeout):
-    locs = ":".join("%f,%f" % (lat, lng) for (lat, lng) in waypoints)  # TomTom=lat,lng
+    locs = ':'.join(f'{lat:f},{lng:f}' for (lat, lng) in waypoints)  # TomTom=lat,lng
     # traffic=false: typical speeds for the road as if open. TomTom delivers
     # closures through the traffic feed and applies today's to any departure
     # date, so with traffic on a pass shut for winter is also avoided for a July
     # trip. The cost: like OSRM, this routes over a road that is closed today.
-    url = TOMTOM + locs + "/json?" + urlencode({"traffic": "false", "key": key})
+    url = TOMTOM + locs + '/json?' + urlencode({'traffic': 'false', 'key': key})
     with urlopen(url, timeout=timeout) as r:
         data = json.loads(r.read().decode())
-    summary = data["routes"][0]["summary"]
-    return _routed("tomtom", summary["lengthInMeters"], summary["travelTimeInSeconds"])
+    summary = data['routes'][0]['summary']
+    return _routed('tomtom', summary['lengthInMeters'], summary['travelTimeInSeconds'])
 
 
 def _without_key(text, key):
     """The key travels in the request URL, and some urllib errors quote the URL."""
-    return str(text).replace(key, "***").replace(quote_plus(key), "***")
+    return str(text).replace(key, '***').replace(quote_plus(key), '***')
 
 
 def route(waypoints, timeout=8):
@@ -84,55 +84,61 @@ def route(waypoints, timeout=8):
     "source" names the engine: "tomtom" when TOMTOM_API_KEY is set and TomTom
     answered, else "osrm", else "fallback" (the offline estimate)."""
     if len(waypoints) < 2:
-        return {"source": "error", "reason": "need >= 2 waypoints"}
+        return {'source': 'error', 'reason': 'need >= 2 waypoints'}
 
     tomtom_failure = None
-    key = os.environ.get("TOMTOM_API_KEY")
+    key = os.environ.get('TOMTOM_API_KEY')
     if key:
         try:
             return _tomtom(waypoints, key, timeout)
         except Exception as e:  # bad key / quota / network blocked / no route
-            tomtom_failure = "TomTom unavailable: %s" % _without_key(e, key)
+            tomtom_failure = f'TomTom unavailable: {_without_key(e, key)}'
 
-    coords = ";".join("%f,%f" % (lng, lat) for (lat, lng) in waypoints)  # OSRM=lng,lat
-    url = OSRM + coords + "?overview=false"
+    coords = ';'.join(f'{lng:f},{lat:f}' for (lat, lng) in waypoints)  # OSRM=lng,lat
+    url = OSRM + coords + '?overview=false'
     try:
         with urlopen(url, timeout=timeout) as r:
             data = json.loads(r.read().decode())
-        if data.get("code") == "Ok" and data.get("routes"):
-            rt = data["routes"][0]
-            out = _routed("osrm", rt["distance"], rt["duration"])
+        if data.get('code') == 'Ok' and data.get('routes'):
+            rt = data['routes'][0]
+            out = _routed('osrm', rt['distance'], rt['duration'])
             if tomtom_failure:
-                out["note"] = tomtom_failure + "; OSRM times run about 19-34% long"
+                out['note'] = tomtom_failure + '; OSRM times run about 19-34% long'
             return out
     except Exception as e:  # network blocked / OSRM down
-        reason = "OSRM unavailable: %s" % e
+        reason = f'OSRM unavailable: {e}'
     else:
-        reason = "OSRM returned no route"
+        reason = 'OSRM returned no route'
     if tomtom_failure:
-        reason = tomtom_failure + "; " + reason
+        reason = tomtom_failure + '; ' + reason
 
     # ---- fallback: straight-line × winding factor ----
-    miles = sum(haversine_miles(waypoints[i], waypoints[i + 1])
-                for i in range(len(waypoints) - 1)) * ROAD_FACTOR
+    miles = (
+        sum(haversine_miles(waypoints[i], waypoints[i + 1]) for i in range(len(waypoints) - 1))
+        * ROAD_FACTOR
+    )
     hours = miles / AVG_MPH
-    out = fallback(reason, ["driving distance and time " + " to ".join(
-        "%.3f,%.3f" % w for w in waypoints)])
-    out.update({
-        "miles": round(miles, 1),
-        "driveTime": _fmt_time(hours),
-        "hours": round(hours, 2),
-        "note": "rough estimate (great-circle × %.2f); verify with a maps app" % ROAD_FACTOR,
-    })
+    out = fallback(
+        reason,
+        ['driving distance and time ' + ' to '.join('{:.3f},{:.3f}'.format(*w) for w in waypoints)],
+    )
+    out.update(
+        {
+            'miles': round(miles, 1),
+            'driveTime': _fmt_time(hours),
+            'hours': round(hours, 2),
+            'note': f'rough estimate (great-circle × {ROAD_FACTOR:.2f}); verify with a maps app',
+        }
+    )
     return out
 
 
 def _parse(s):
-    lat, lng = s.split(",")
+    lat, lng = s.split(',')
     return (float(lat), float(lng))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     pts = [_parse(a) for a in sys.argv[1:]]
     if len(pts) < 2:
         pts = [(36.1699, -115.1398), (37.2982, -113.0263)]  # Vegas -> Zion demo

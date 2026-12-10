@@ -1,0 +1,21 @@
+# Git hooks, run by lefthook; installed by `just setup`.
+# Checks come from the org base image (/opt/standards).
+# A job of your own whose glob only decides when it runs (it judges the whole program, not the
+# files it is handed) carries tags: [whole-tree].
+extends:
+  - /opt/standards/lefthook/standards.yml
+  - lefthook.override.yml
+
+pre-commit:
+  jobs:
+    - name: standards installed
+      tags: [standards]
+      run: test -f /opt/standards/lefthook/standards.yml
+      fail_text: "run this inside the dev image: just check"
+
+commit-msg:
+  jobs:
+    - name: standards installed
+      tags: [standards]
+      run: test -f /opt/standards/lefthook/standards.yml
+      fail_text: "run this inside the dev image: just check"

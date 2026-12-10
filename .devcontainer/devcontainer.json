@@ -1,0 +1,14 @@
+{
+  "name": "dev",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "dev",
+  "initializeCommand": ["sh", "bin/dev-environment.sh"],
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": false,
+  "customizations": {
+    "vscode": {
+      "extensions": ["biomejs.biome"]
+    }
+  }
+}

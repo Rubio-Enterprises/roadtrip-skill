@@ -17,16 +17,15 @@ def fallback(reason, queries, sources=None):
     """Standard fallback payload returned by every client when a live source
     is unavailable. The agent should run `queries` with its web-search tool."""
     return {
-        "source": "fallback",
-        "reason": reason,
-        "searchQueries": queries if isinstance(queries, list) else [queries],
-        "suggestedSources": sources or [],
+        'source': 'fallback',
+        'reason': reason,
+        'searchQueries': queries if isinstance(queries, list) else [queries],
+        'suggestedSources': sources or [],
     }
 
 
 def reddit_query(topic):
-    return ('site:reddit.com (r/roadtrip OR r/nationalparks OR r/RVliving) '
-            + topic)
+    return 'site:reddit.com (r/roadtrip OR r/nationalparks OR r/RVliving) ' + topic
 
 
 def search_links(query):
@@ -34,16 +33,22 @@ def search_links(query):
     just use its native search)."""
     q = quote_plus(query)
     return {
-        "google": "https://www.google.com/search?q=" + q,
-        "ddg": "https://duckduckgo.com/?q=" + q,
+        'google': 'https://www.google.com/search?q=' + q,
+        'ddg': 'https://duckduckgo.com/?q=' + q,
     }
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     import json
     import sys
-    topic = " ".join(sys.argv[1:]) or "Southwest national parks road trip tips"
-    print(json.dumps({
-        "fallback": fallback("demo", [topic, reddit_query(topic)]),
-        "links": search_links(topic),
-    }, indent=2))
+
+    topic = ' '.join(sys.argv[1:]) or 'Southwest national parks road trip tips'
+    print(
+        json.dumps(
+            {
+                'fallback': fallback('demo', [topic, reddit_query(topic)]),
+                'links': search_links(topic),
+            },
+            indent=2,
+        )
+    )

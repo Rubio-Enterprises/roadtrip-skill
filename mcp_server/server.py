@@ -6,7 +6,7 @@ import datetime
 import math
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeGuard
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -19,12 +19,13 @@ from starlette.responses import JSONResponse
 # --------------------------------------------------------------------------- #
 # A wheel vendors our clients. An unrelated site-packages/tools is not a checkout.
 _HERE = Path(__file__).resolve().parent
-_ANCHOR = ("tools", "border_client.py")
-_VENDOR = _HERE / "_vendor"
+_ANCHOR = ('tools', 'border_client.py')
+_VENDOR = _HERE / '_vendor'
 _ROOT = _VENDOR if _VENDOR.joinpath(*_ANCHOR).is_file() else _HERE.parent
 if not _ROOT.joinpath(*_ANCHOR).is_file():
-    raise ImportError("roadtrip-mcp cannot locate its tools/ from %s "
-                      "(broken install or moved checkout)" % _HERE)
+    raise ImportError(
+        f'roadtrip-mcp cannot locate its tools/ from {_HERE} (broken install or moved checkout)'
+    )
 
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -43,10 +44,11 @@ from tools import (  # noqa: E402
     web_search,
 )
 
-
-_FALLBACK_NOTE = ("If the result has source:'fallback', the live source was "
-                  "unavailable — run its searchQueries with your own web-search "
-                  "tool instead of treating the call as failed.")
+_FALLBACK_NOTE = (
+    "If the result has source:'fallback', the live source was "
+    'unavailable — run its searchQueries with your own web-search '
+    'tool instead of treating the call as failed.'
+)
 
 
 class _Server(FastMCP):
@@ -59,40 +61,45 @@ class _Server(FastMCP):
         except ToolError as error:
             if not isinstance(error.__cause__, ValidationError):
                 raise
-            problems = "; ".join(
-                "%s: %s" % (".".join(str(part) for part in e["loc"]) or "arguments", e["msg"])
+            problems = '; '.join(
+                '{}: {}'.format('.'.join(str(part) for part in e['loc']) or 'arguments', e['msg'])
                 for e in error.__cause__.errors(
-                    include_url=False, include_context=False, include_input=False))
-            raise ToolError("Error executing tool %s: invalid arguments: %s"
-                            % (name, problems)) from None
+                    include_url=False, include_context=False, include_input=False
+                )
+            )
+            raise ToolError(f'Error executing tool {name}: invalid arguments: {problems}') from None
 
 
 _POINT_SHAPES = '[lat, lng], [lat, lng, "label"] or {"lat": ..., "lng": ..., "label": ...}'
 
 
-def _degrees(value, limit):
-    return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and -limit <= value <= limit)
+def _degrees(value, limit) -> TypeGuard[float]:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and -limit <= value <= limit
+    )
 
 
 def _point(item):
     """One JSON point -> ((lat, lng) or (lat, lng, label), None), or (None, problem)."""
     if isinstance(item, dict):
-        lat, lng, label = item.get("lat"), item.get("lng"), item.get("label")
+        lat, lng, label = item.get('lat'), item.get('lng'), item.get('label')
     elif isinstance(item, (list, tuple)) and len(item) >= 2:
         lat, lng, label = item[0], item[1], (item[2] if len(item) > 2 else None)
     else:
-        return None, "is not a point"
+        return None, 'is not a point'
     if not (_degrees(lat, 90) and _degrees(lng, 180)):
-        return None, "needs lat from -90 to 90 and lng from -180 to 180, as numbers"
+        return None, 'needs lat from -90 to 90 and lng from -180 to 180, as numbers'
     if label is not None and not isinstance(label, str):
-        return None, "has a label that is not text"
+        return None, 'has a label that is not text'
     point = (float(lat), float(lng))
-    return (point + (label,) if label else point), None
+    return ((*point, label) if label else point), None
 
 
 def _points(items, field):
-    """JSON points -> ([(lat, lng) or (lat, lng, label)], None), or (None, error).
+    """JSON points -> ([(lat, lng) or (lat, lng, label)], None), or ([], error).
 
     A point is [lat, lng], [lat, lng, label] or {lat, lng, label}; the label is
     optional text, and array elements after it are ignored. The error names the
@@ -101,18 +108,21 @@ def _points(items, field):
     for index, item in enumerate(items):
         point, problem = _point(item)
         if problem:
-            return None, {"source": "error", "reason": "%s[%d] %s. Give each point as %s."
-                                                       % (field, index, problem, _POINT_SHAPES)}
+            return [], {
+                'source': 'error',
+                'reason': f'{field}[{index}] {problem}. Give each point as {_POINT_SHAPES}.',
+            }
         points.append(point)
     return points, None
 
 
 mcp = _Server(
-    "roadtrip-navigator",
+    'roadtrip-navigator',
     instructions=(
-        "Road-trip data tools for North America. Before planning a multi-day trip, "
-        "call get_planning_guide for the workflow. Validate every user-supplied place "
-        "name with validate_place before routing around it. " + _FALLBACK_NOTE),
+        'Road-trip data tools for North America. Before planning a multi-day trip, '
+        'call get_planning_guide for the workflow. Validate every user-supplied place '
+        'name with validate_place before routing around it. ' + _FALLBACK_NOTE
+    ),
 )
 
 
@@ -153,19 +163,21 @@ def route(waypoints: list) -> dict:
     grade that result as an estimate, not verified. Use this instead of
     guessing distances: it is the basis for daily-drive segmentation.
     """
-    pts, error = _points(waypoints, "waypoints")
+    pts, error = _points(waypoints, 'waypoints')
     if error:
         return error
     return routing_client.route([p[:2] for p in pts])
 
 
 @mcp.tool()
-def route_legs(waypoints: list,
-               traffic: Literal["none", "live"] = "none",
-               depart_at: str = "",
-               path_tolerance_m: float = 10.0,
-               max_intermediates: int = 10,
-               roads: bool = False) -> dict:
+def route_legs(
+    waypoints: list,
+    traffic: Literal['none', 'live'] = 'none',
+    depart_at: str = '',
+    path_tolerance_m: float = 10.0,
+    max_intermediates: int = 10,
+    roads: bool = False,
+) -> dict:
     """Which road Google takes between stops: each leg's metres, seconds and
     path from Google's Routes API, the engine behind the Google Maps app.
 
@@ -205,19 +217,27 @@ def route_legs(waypoints: list,
     reason}: use `route` for a drive time, and say the road was not checked.
     Like `route`, it does not know a road closed for the season.
     """
-    pts, error = _points(waypoints, "waypoints")
+    pts, error = _points(waypoints, 'waypoints')
     if error:
         return error
     return google_routes.route_legs(
-        pts, traffic=traffic, depart_at=depart_at or None,
-        path_tolerance_m=path_tolerance_m, max_intermediates=max_intermediates,
-        roads=roads)
+        pts,
+        traffic=traffic,
+        depart_at=depart_at or None,
+        path_tolerance_m=path_tolerance_m,
+        max_intermediates=max_intermediates,
+        roads=roads,
+    )
 
 
 @mcp.tool()
-def route_matrix(places: list = [], origins: list = [], destinations: list = [],
-                 traffic: Literal["none", "live"] = "none",
-                 depart_at: str = "") -> dict:
+def route_matrix(
+    places: list = [],  # noqa: B006 - part of the published tool schema; never mutated
+    origins: list = [],  # noqa: B006 - part of the published tool schema; never mutated
+    destinations: list = [],  # noqa: B006 - part of the published tool schema; never mutated
+    traffic: Literal['none', 'live'] = 'none',
+    depart_at: str = '',
+) -> dict:
     """Google's drive seconds and metres between many places in one call:
     every ordered pair of `places`, or every origin to every destination.
     From Google's Route Matrix API, with the key route_legs uses.
@@ -250,27 +270,28 @@ def route_matrix(places: list = [], origins: list = [], destinations: list = [],
     returns {source: 'error', reason}: use `route` for single drive times.
     """
     if places and (origins or destinations):
-        return {"source": "error",
-                "reason": "give places, or origins and destinations, not both"}
+        return {'source': 'error', 'reason': 'give places, or origins and destinations, not both'}
     if places:
         if len(places) < 2:
-            return {"source": "error", "reason": "places needs 2 or more points"}
-        pts, error = _points(places, "places")
+            return {'source': 'error', 'reason': 'places needs 2 or more points'}
+        pts, error = _points(places, 'places')
         if error:
             return error
-        return google_routes.route_matrix(pts, pts, traffic=traffic,
-                                          depart_at=depart_at or None)
+        return google_routes.route_matrix(pts, pts, traffic=traffic, depart_at=depart_at or None)
     if not origins or not destinations:
-        return {"source": "error", "reason": "give places (2 or more), or origins and "
-                                              "destinations (1 or more each)"}
-    from_pts, error = _points(origins, "origins")
+        return {
+            'source': 'error',
+            'reason': 'give places (2 or more), or origins and destinations (1 or more each)',
+        }
+    from_pts, error = _points(origins, 'origins')
     if error:
         return error
-    to_pts, error = _points(destinations, "destinations")
+    to_pts, error = _points(destinations, 'destinations')
     if error:
         return error
-    return google_routes.route_matrix(from_pts, to_pts, traffic=traffic,
-                                      depart_at=depart_at or None)
+    return google_routes.route_matrix(
+        from_pts, to_pts, traffic=traffic, depart_at=depart_at or None
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -289,8 +310,7 @@ def weather_forecast(lat: float, lng: float) -> dict:
 
 
 @mcp.tool()
-def weather_climatology(lat: float, lng: float, month: int, day: int,
-                        span_days: int = 7) -> dict:
+def weather_climatology(lat: float, lng: float, month: int, day: int, span_days: int = 7) -> dict:
     """'Typical for the season' weather for a calendar date beyond any forecast
     window (Open-Meteo archive, same week last year). NOT a forecast — a
     climatological hint for seasonal risk (snow closures, monsoon, heat).
@@ -301,9 +321,10 @@ def weather_climatology(lat: float, lng: float, month: int, day: int,
     res = weather_client.climatology(lat, lng, month, day, span_days=span_days)
     if res is None:
         return web_search.fallback(
-            "climatology archive unreachable or returned no data",
-            ["typical weather %02d-%02d near %.3f,%.3f" % (int(month), int(day), lat, lng)],
-            ["https://open-meteo.com", "https://www.usclimatedata.com"])
+            'climatology archive unreachable or returned no data',
+            [f'typical weather {int(month):02d}-{int(day):02d} near {lat:.3f},{lng:.3f}'],
+            ['https://open-meteo.com', 'https://www.usclimatedata.com'],
+        )
     return res
 
 
@@ -323,8 +344,7 @@ def park_info(query: str) -> dict:
 
 
 @mcp.tool()
-def reservation_countdown(arrival_date: str,
-                          items: list[dict] = []) -> dict:
+def reservation_countdown(arrival_date: str, items: list[dict] = []) -> dict:  # noqa: B006 - published tool schema; never mutated
     """Work BACKWARDS from an arrival date (YYYY-MM-DD) to 'book by' deadlines —
     the reservation-countdown discipline that separates an executable trip from
     a wish list.
@@ -339,20 +359,22 @@ def reservation_countdown(arrival_date: str,
     try:
         datetime.date.fromisoformat(arrival_date)
     except (TypeError, ValueError):
-        return {"source": "error",
-                "reason": "arrival_date must be YYYY-MM-DD, got %r" % (arrival_date,)}
+        return {
+            'source': 'error',
+            'reason': f'arrival_date must be YYYY-MM-DD, got {arrival_date!r}',
+        }
     valid = sorted(parks_client.RELEASE_RULES)
     tuples = None
     if items:
         tuples = []
         for it in items:
-            rule = (it or {}).get("rule")
+            rule = (it or {}).get('rule')
             if rule not in parks_client.RELEASE_RULES:
-                return {"source": "error",
-                        "reason": "unknown rule %r — valid rules: %s"
-                                  % (rule, ", ".join(valid))}
-            tuples.append((it.get("item") or it.get("label") or rule,
-                           rule, it.get("where") or ""))
+                return {
+                    'source': 'error',
+                    'reason': 'unknown rule {!r} — valid rules: {}'.format(rule, ', '.join(valid)),
+                }
+            tuples.append((it.get('item') or it.get('label') or rule, rule, it.get('where') or ''))
     return parks_client.countdown(arrival_date, tuples)
 
 
@@ -360,21 +382,28 @@ def reservation_countdown(arrival_date: str,
 # EV charging
 # --------------------------------------------------------------------------- #
 @mcp.tool()
-def chargers_near(lat: float, lng: float, distance_mi: float = 25,
-                  min_kw: int = 50, limit: int = 8) -> dict:
+def chargers_near(
+    lat: float, lng: float, distance_mi: float = 25, min_kw: int = 50, limit: int = 8
+) -> dict:
     """DC fast chargers near a point via Open Charge Map (free; OCM_API_KEY env
     var recommended). Returns {chargers:[{name, town, lat, lng, powerKW}]}
     filtered to >= min_kw. Falls back to PlugShare/ABRP search queries.
     """
-    return charging_client.chargers_near(lat, lng, distance_mi=distance_mi,
-                                         min_kw=min_kw, limit=limit)
+    return charging_client.chargers_near(
+        lat, lng, distance_mi=distance_mi, min_kw=min_kw, limit=limit
+    )
 
 
 @mcp.tool()
-def ev_corridor(legs: list[dict], usable_range_miles: float,
-                start_soc: float = 90, min_soc: float = 10,
-                buffer_soc: float = 10, max_charge_soc: float = 90,
-                winter_derate: float = 0.0) -> dict:
+def ev_corridor(
+    legs: list[dict],
+    usable_range_miles: float,
+    start_soc: float = 90,
+    min_soc: float = 10,
+    buffer_soc: float = 10,
+    max_charge_soc: float = 90,
+    winter_derate: float = 0.0,
+) -> dict:
     """Simulate EV state-of-charge along an ordered route and flag legs that
     won't make it on the planned charge (linear model — planning aid, not a
     substitute for ABRP/the car).
@@ -384,11 +413,15 @@ def ev_corridor(legs: list[dict], usable_range_miles: float,
     depart/arrive SoC, charge-to targets at stops, and warnings for gaps —
     run it whenever the vehicle is an EV.
     """
-    return charging_client.corridor(legs, usable_range_miles,
-                                    start_soc=start_soc, min_soc=min_soc,
-                                    buffer_soc=buffer_soc,
-                                    max_charge_soc=max_charge_soc,
-                                    winter_derate=winter_derate)
+    return charging_client.corridor(
+        legs,
+        usable_range_miles,
+        start_soc=start_soc,
+        min_soc=min_soc,
+        buffer_soc=buffer_soc,
+        max_charge_soc=max_charge_soc,
+        winter_derate=winter_derate,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -407,14 +440,14 @@ def border_crossing(crossings: list[dict]) -> dict:
     tuples = []
     for c in crossings:
         c = c or {}
-        tuples.append((str(c.get("from", "")), str(c.get("to", "")),
-                       bool(c.get("rental", False))))
+        tuples.append((str(c.get('from', '')), str(c.get('to', '')), bool(c.get('rental', False))))
     return border_client.trip_section(tuples)
 
 
 @mcp.tool()
-def customs_exemption(residence: str, hours_abroad: float,
-                      used_within_30_days: bool = False) -> dict:
+def customs_exemption(
+    residence: str, hours_abroad: float, used_within_30_days: bool = False
+) -> dict:
     """Duty-free personal exemption for a US/CA/MX resident RE-ENTERING their
     home country, keyed by the 24h/48h thresholds a model should never recall
     from memory (US: $800 at 48h+; CA: none <24h / CAD 200 / CAD 800; MX: $300
@@ -424,18 +457,23 @@ def customs_exemption(residence: str, hours_abroad: float,
     used_within_30_days (US only): True drops the exemption to USD 200.
     English + Chinese strings; rules change — verify against CBP/CBSA/SAT.
     """
-    return customs_client.personal_exemption(residence, hours_abroad,
-                                             used_within_30_days)
+    return customs_client.personal_exemption(residence, hours_abroad, used_within_30_days)
 
 
 # --------------------------------------------------------------------------- #
 # Budget
 # --------------------------------------------------------------------------- #
 @mcp.tool()
-def fuel_cost(miles: float, vehicle: Literal["gas", "ev"] = "gas",
-              mpg: float = 26.0, region: str = "us",
-              price_per_gal: float = -1, mi_per_kwh: float = -1,
-              price_per_kwh: float = -1, place: str = "") -> dict:
+def fuel_cost(
+    miles: float,
+    vehicle: Literal['gas', 'ev'] = 'gas',
+    mpg: float = 26.0,
+    region: str = 'us',
+    price_per_gal: float = -1,
+    mi_per_kwh: float = -1,
+    price_per_kwh: float = -1,
+    place: str = '',
+) -> dict:
     """Trip fuel or charging cost estimate for the budget (graded 'estimate' —
     no free live price API exists; override the price when you have a fresher
     figure).
@@ -447,23 +485,28 @@ def fuel_cost(miles: float, vehicle: Literal["gas", "ev"] = "gas",
     prior; any value <= 0 means "auto". place (non-empty) adds a GasBuddy
     live-price link for that town.
     """
-    if vehicle == "ev":
+    if vehicle == 'ev':
         out = fuel_client.ev_cost(
             miles,
             mi_per_kwh if mi_per_kwh > 0 else fuel_client.EV_MI_PER_KWH,
-            price_per_kwh if price_per_kwh > 0 else fuel_client.EV_PRICE_PER_KWH)
+            price_per_kwh if price_per_kwh > 0 else fuel_client.EV_PRICE_PER_KWH,
+        )
     else:
-        out = fuel_client.gas_cost(
-            miles, mpg, price_per_gal if price_per_gal > 0 else None, region)
+        out = fuel_client.gas_cost(miles, mpg, price_per_gal if price_per_gal > 0 else None, region)
     if place:
-        out["gasbuddySearch"] = fuel_client.gasbuddy_link(place)
+        out['gasbuddySearch'] = fuel_client.gasbuddy_link(place)
     return out
 
 
 @mcp.tool()
-def lodging_quote(place: str, checkin: str = "", checkout: str = "",
-                  tier: Literal["budget", "midrange", "upscale", "campground",
-                                "rv-site", "in-park-lodge"] = "midrange") -> dict:
+def lodging_quote(
+    place: str,
+    checkin: str = '',
+    checkout: str = '',
+    tier: Literal[
+        'budget', 'midrange', 'upscale', 'campground', 'rv-site', 'in-park-lodge'
+    ] = 'midrange',
+) -> dict:
     """Nightly reference price by lodging tier plus deep links to quote live
     (Booking, Airbnb, Google Hotels, KOA, Hipcamp, Recreation.gov; a
     China-domestic place also gets a Ctrip 携程 city-page deep link).
@@ -478,40 +521,44 @@ def lodging_quote(place: str, checkin: str = "", checkout: str = "",
 # --------------------------------------------------------------------------- #
 # Planning guidance
 # --------------------------------------------------------------------------- #
-@mcp.resource("roadtrip://skill.md")
+@mcp.resource('roadtrip://skill.md')
 def skill_doc() -> str:
     """Planning workflow for a North American road trip."""
-    return (_HERE / "workflow.md").read_text(encoding="utf-8")
+    return (_HERE / 'workflow.md').read_text(encoding='utf-8')
 
 
-@mcp.resource("roadtrip://reference.md")
+@mcp.resource('roadtrip://reference.md')
 def reference_doc() -> str:
     """Tool call order, search sources and fallback handling."""
-    return (_HERE / "tool-guide.md").read_text(encoding="utf-8")
+    return (_HERE / 'tool-guide.md').read_text(encoding='utf-8')
 
 
 @mcp.tool()
-def get_planning_guide(topic: Literal["workflow", "tools"] = "workflow") -> str:
+def get_planning_guide(topic: Literal['workflow', 'tools'] = 'workflow') -> str:
     """Read the workflow before planning a multi-day drive. Use topic='tools'
     for the recommended data tools, search sources and fallback contract.
     """
-    return skill_doc() if topic == "workflow" else reference_doc()
+    return skill_doc() if topic == 'workflow' else reference_doc()
 
 
 @mcp.prompt()
-def plan_road_trip(request: str = "") -> str:
+def plan_road_trip(request: str = '') -> str:
     """Plan a North American road trip with the RoadTrip Navigator method."""
-    return (skill_doc() + "\n\nUse get_planning_guide(topic='tools') for data sources."
-            + "\n\nTrip request: " + (request or "Ask for the missing trip requirements."))
+    return (
+        skill_doc()
+        + "\n\nUse get_planning_guide(topic='tools') for data sources."
+        + '\n\nTrip request: '
+        + (request or 'Ask for the missing trip requirements.')
+    )
 
 
 # --------------------------------------------------------------------------- #
 # Transports
 # --------------------------------------------------------------------------- #
-@mcp.custom_route("/health", methods=["GET"])
-async def health(request):
+@mcp.custom_route('/health', methods=['GET'])
+async def health(_request):
     """Liveness probe for an orchestrator. Answers whatever the Host header."""
-    return JSONResponse({"status": "ok"})
+    return JSONResponse({'status': 'ok'})
 
 
 def _http_security(allowed_hosts):
@@ -520,41 +567,51 @@ def _http_security(allowed_hosts):
     `Host: name` (behind a proxy on 80/443) and `Host: name:8000`. A name given
     with a port matches that port only."""
     hosts, origins = [], []
-    for name in ["127.0.0.1", "localhost", "[::1]"] + list(allowed_hosts):
-        forms = [name, name + ":*"]
+    for name in ['127.0.0.1', 'localhost', '[::1]', *allowed_hosts]:
+        forms = [name, name + ':*']
         hosts += forms
-        origins += [scheme + f for scheme in ("http://", "https://") for f in forms]
-    return TransportSecuritySettings(enable_dns_rebinding_protection=True,
-                                     allowed_hosts=hosts, allowed_origins=origins)
+        origins += [scheme + f for scheme in ('http://', 'https://') for f in forms]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
+    )
 
 
 def main(argv=None):
     """Console-script entry point: stdio by default, Streamable HTTP with --http."""
     ap = argparse.ArgumentParser(
-        prog="roadtrip-mcp",
-        description="RoadTrip Navigator MCP server. Serves stdio unless --http is given.")
-    ap.add_argument("--http", action="store_true",
-                    help="serve Streamable HTTP at /mcp (stateless, no authentication: "
-                         "put it behind a gateway) with a liveness probe at GET /health")
-    ap.add_argument("--host", help="with --http: address to bind (default 127.0.0.1)")
-    ap.add_argument("--port", type=int, help="with --http: port to bind (default 8000)")
-    ap.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
-                    help="with --http: a Host header value to answer besides loopback, "
-                         "such as the name the gateway calls this server by. Repeatable. "
-                         "Any other Host gets HTTP 421.")
+        prog='roadtrip-mcp',
+        description='RoadTrip Navigator MCP server. Serves stdio unless --http is given.',
+    )
+    ap.add_argument(
+        '--http',
+        action='store_true',
+        help='serve Streamable HTTP at /mcp (stateless, no authentication: '
+        'put it behind a gateway) with a liveness probe at GET /health',
+    )
+    ap.add_argument('--host', help='with --http: address to bind (default 127.0.0.1)')
+    ap.add_argument('--port', type=int, help='with --http: port to bind (default 8000)')
+    ap.add_argument(
+        '--allowed-host',
+        action='append',
+        default=[],
+        metavar='NAME',
+        help='with --http: a Host header value to answer besides loopback, '
+        'such as the name the gateway calls this server by. Repeatable. '
+        'Any other Host gets HTTP 421.',
+    )
     args = ap.parse_args(argv)
     if not args.http:
         if args.host or args.port or args.allowed_host:
-            ap.error("--host, --port and --allowed-host need --http")
+            ap.error('--host, --port and --allowed-host need --http')
         mcp.run()
         return
 
-    mcp.settings.host = args.host or "127.0.0.1"
+    mcp.settings.host = args.host or '127.0.0.1'
     mcp.settings.port = args.port or 8000
     mcp.settings.stateless_http = True
     mcp.settings.transport_security = _http_security(args.allowed_host)
-    mcp.run(transport="streamable-http")
+    mcp.run(transport='streamable-http')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

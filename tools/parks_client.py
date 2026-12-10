@@ -15,7 +15,7 @@ import datetime as dt
 import json
 import os
 import sys
-from urllib.parse import urlencode, quote_plus
+from urllib.parse import quote_plus, urlencode
 from urllib.request import urlopen
 
 try:
@@ -23,16 +23,16 @@ try:
 except ImportError:
     from tools.web_search import fallback
 
-NPS_BASE = "https://developer.nps.gov/api/v1/parks"
+NPS_BASE = 'https://developer.nps.gov/api/v1/parks'
 
 # Common reservation release windows (days before arrival) — STARTING POINTS,
 # always confirm against the official rule for the specific park/site.
 RELEASE_RULES = {
-    "campground": 180,        # Recreation.gov rolling ~6 months
-    "timed-entry": 7,         # many parks release a few days out (varies a lot)
-    "wilderness-permit": 90,  # highly park-specific
-    "in-park-lodge": 395,     # concessioners often ~13 months
-    "one-way-rental": 60,     # lock price early
+    'campground': 180,  # Recreation.gov rolling ~6 months
+    'timed-entry': 7,  # many parks release a few days out (varies a lot)
+    'wilderness-permit': 90,  # highly park-specific
+    'in-park-lodge': 395,  # concessioners often ~13 months
+    'one-way-rental': 60,  # lock price early
 }
 
 
@@ -40,8 +40,8 @@ def _name_rank(park, query):
     """0 = the query is the park's name or code, 1 = its name starts with the
     query, 2 = contains it, 3 = neither."""
     q = query.strip().lower()
-    full = (park.get("fullName") or "").lower()
-    if q in (full, (park.get("name") or "").lower(), (park.get("parkCode") or "").lower()):
+    full = (park.get('fullName') or '').lower()
+    if q in (full, (park.get('name') or '').lower(), (park.get('parkCode') or '').lower()):
         return 0
     if full.startswith(q):
         return 1
@@ -51,46 +51,53 @@ def _name_rank(park, query):
 def _entrance_fee(fees):
     """The fee to drive in, else to walk in. NPS lists timed-entry reservations
     and commercial-tour rates in the same array, sometimes first."""
-    for title in ("Entrance - Private Vehicle", "Entrance - Per Person"):
+    for title in ('Entrance - Private Vehicle', 'Entrance - Per Person'):
         for fee in fees:
-            if fee.get("title") == title:
+            if fee.get('title') == title:
                 return fee
     return None
 
 
 def park_info(query, timeout=8):
     """Look up a park by name/keyword via the NPS API. Best name match first."""
-    key = os.environ.get("NPS_API_KEY")
+    key = os.environ.get('NPS_API_KEY')
     if not key:
-        return fallback("no NPS_API_KEY set",
-                        [query + " national park hours fees alerts site:nps.gov"],
-                        ["https://www.nps.gov/findapark/index.htm"])
+        return fallback(
+            'no NPS_API_KEY set',
+            [query + ' national park hours fees alerts site:nps.gov'],
+            ['https://www.nps.gov/findapark/index.htm'],
+        )
     try:
         # NPS matches any word of the query and answers alphabetically unless
         # asked to sort by relevance.
-        url = NPS_BASE + "?" + urlencode({"q": query, "limit": 10,
-                                          "sort": "-relevanceScore", "api_key": key})
+        url = (
+            NPS_BASE
+            + '?'
+            + urlencode({'q': query, 'limit': 10, 'sort': '-relevanceScore', 'api_key': key})
+        )
         with urlopen(url, timeout=timeout) as r:
             data = json.loads(r.read().decode())
-        parks = sorted(data.get("data", []), key=lambda p: _name_rank(p, query))
+        parks = sorted(data.get('data', []), key=lambda p: _name_rank(p, query))
         out = []
         for p in parks[:3]:
-            fee = _entrance_fee(p.get("entranceFees") or [])
-            out.append({
-                "name": p.get("fullName"),
-                "states": p.get("states"),
-                "url": p.get("url"),
-                "description": (p.get("description") or "")[:200],
-                "entranceFee": fee.get("cost") if fee else None,
-                "entranceFeeTitle": fee.get("title") if fee else None,
-                "lat": _f(p.get("latitude")),
-                "lng": _f(p.get("longitude")),
-            })
+            fee = _entrance_fee(p.get('entranceFees') or [])
+            out.append(
+                {
+                    'name': p.get('fullName'),
+                    'states': p.get('states'),
+                    'url': p.get('url'),
+                    'description': (p.get('description') or '')[:200],
+                    'entranceFee': fee.get('cost') if fee else None,
+                    'entranceFeeTitle': fee.get('title') if fee else None,
+                    'lat': _f(p.get('latitude')),
+                    'lng': _f(p.get('longitude')),
+                }
+            )
         if out:
-            return {"source": "nps", "parks": out}
-        return fallback("NPS returned no match", [query + " national park site:nps.gov"])
+            return {'source': 'nps', 'parks': out}
+        return fallback('NPS returned no match', [query + ' national park site:nps.gov'])
     except Exception as e:
-        return fallback("NPS API error: %s" % e, [query + " national park site:nps.gov"])
+        return fallback(f'NPS API error: {e}', [query + ' national park site:nps.gov'])
 
 
 def _f(x):
@@ -101,7 +108,7 @@ def _f(x):
 
 
 def recreation_link(query):
-    return "https://www.recreation.gov/search?q=" + quote_plus(query)
+    return 'https://www.recreation.gov/search?q=' + quote_plus(query)
 
 
 def book_by(arrival_date, rule, today=None):
@@ -115,7 +122,7 @@ def book_by(arrival_date, rule, today=None):
     bb = d - dt.timedelta(days=days)
     today = today or dt.date.today()
     if bb < today:
-        bb = min(today, d)        # don't suggest a past deadline
+        bb = min(today, d)  # don't suggest a past deadline
     return bb.isoformat()
 
 
@@ -123,37 +130,47 @@ def countdown(arrival_date, items=None):
     """Build a bookingCountdown[] for the schema.
     items: list of (label, rule, where). Defaults to a generic park set."""
     items = items or [
-        ("Popular campground", "campground", "Recreation.gov"),
-        ("Timed-entry permit", "timed-entry", "Recreation.gov / park site"),
-        ("In-park lodge", "in-park-lodge", "Park concessioner"),
+        ('Popular campground', 'campground', 'Recreation.gov'),
+        ('Timed-entry permit', 'timed-entry', 'Recreation.gov / park site'),
+        ('In-park lodge', 'in-park-lodge', 'Park concessioner'),
     ]
     out = []
     today = dt.date.today()
     for label, rule, where in items:
         bb = book_by(arrival_date, rule, today)
-        ideal = (dt.date.fromisoformat(arrival_date) - dt.timedelta(days=RELEASE_RULES[rule]))
-        note = ("book ASAP — already inside the normal booking window"
-                if ideal < today else "~T-%d days (verify exact rule)" % RELEASE_RULES[rule])
-        category = "hotel" if rule in ("campground", "in-park-lodge") else "attraction"
-        out.append({
-            "item": label,
-            "bookBy": bb,
-            "where": where,
-            "category": category,
-            "priority": "high" if rule in ("campground", "in-park-lodge", "timed-entry") else "medium",
-            "note": note,
-        })
-    return {"source": "rules", "bookingCountdown": out,
-            "disclaimer": "Release windows are starting points — confirm each on the right system. "
-                          "Federal sites (national parks/forests) use Recreation.gov; STATE parks use "
-                          "their own systems (e.g. ReserveCalifornia, and other state portals). "
-                          "Canada uses Parks Canada / provincial systems."}
+        ideal = dt.date.fromisoformat(arrival_date) - dt.timedelta(days=RELEASE_RULES[rule])
+        note = (
+            'book ASAP — already inside the normal booking window'
+            if ideal < today
+            else f'~T-{RELEASE_RULES[rule]} days (verify exact rule)'
+        )
+        category = 'hotel' if rule in ('campground', 'in-park-lodge') else 'attraction'
+        out.append(
+            {
+                'item': label,
+                'bookBy': bb,
+                'where': where,
+                'category': category,
+                'priority': 'high'
+                if rule in ('campground', 'in-park-lodge', 'timed-entry')
+                else 'medium',
+                'note': note,
+            }
+        )
+    return {
+        'source': 'rules',
+        'bookingCountdown': out,
+        'disclaimer': 'Release windows are starting points — confirm each on the right system. '
+        'Federal sites (national parks/forests) use Recreation.gov; STATE parks use '
+        'their own systems (e.g. ReserveCalifornia, and other state portals). '
+        'Canada uses Parks Canada / provincial systems.',
+    }
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--countdown":
-        print(json.dumps(countdown(sys.argv[2] if len(sys.argv) > 2 else "2026-09-12"), indent=2))
+if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--countdown':
+        print(json.dumps(countdown(sys.argv[2] if len(sys.argv) > 2 else '2026-09-12'), indent=2))
     else:
-        q = " ".join(sys.argv[1:]) or "zion"
+        q = ' '.join(sys.argv[1:]) or 'zion'
         print(json.dumps(park_info(q), indent=2, ensure_ascii=False))
-        print("recreation.gov:", recreation_link(q))
+        print('recreation.gov:', recreation_link(q))
