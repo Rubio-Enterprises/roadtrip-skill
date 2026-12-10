@@ -2,6 +2,7 @@
 what Google returned for two short legs in November 2026."""
 
 import json
+from email.message import Message
 from urllib.error import HTTPError
 
 import pytest
@@ -48,7 +49,6 @@ def google(monkeypatch):
     """Google up and keyed. Each request is answered with one recorded leg per
     leg it asks for."""
     net = FakeNetwork({})
-    net.sent = []
 
     def answer(url):
         body = json.loads(net.requests[-1].data.decode())
@@ -168,7 +168,7 @@ class TestLabels:
         }
 
     def test_labels_follow_their_stops_across_requests(self, google):
-        stops = [(35.0 + i / 100.0, -106.0, 'stop %d' % i) for i in range(26)]
+        stops = [(35.0 + i / 100.0, -106.0, f'stop {i}') for i in range(26)]
         legs = route_legs(stops)['legs']
         assert len(legs) == 25
         assert [(leg['from_label'], leg['to_label']) for leg in legs[10:12]] == [
@@ -323,11 +323,11 @@ class TestRouteWarnings:
 
 
 def origin(i, *label):
-    return (35.0 + i / 100.0, -106.0) + label
+    return (35.0 + i / 100.0, -106.0, *label)
 
 
 def destination(j, *label):
-    return (36.0, -107.0 - j / 100.0) + label
+    return (36.0, -107.0 - j / 100.0, *label)
 
 
 def matrix_answer(body):
@@ -345,7 +345,7 @@ def matrix_answer(body):
                 'condition': 'ROUTE_EXISTS',
                 'originIndex': oi,
                 'destinationIndex': di,
-                'duration': '%ds' % (1000 * i + j),
+                'duration': f'{1000 * i + j}s',
                 'distanceMeters': 10 * (1000 * i + j),
             }
             elements.append({k: v for k, v in element.items() if v != 0})
@@ -356,7 +356,6 @@ def matrix_answer(body):
 def matrix(monkeypatch):
     """Google's Route Matrix API up and keyed."""
     net = FakeNetwork({})
-    net.sent = []
 
     def answer(url):
         body = json.loads(net.requests[-1].data.decode())
@@ -517,7 +516,7 @@ class TestRouteMatrix:
             'https://routes.googleapis.com/',
             429,
             'Too Many Requests',
-            None,
+            Message(),
             io.BytesIO(json.dumps(detail).encode()),
         )
         out = route_matrix([origin(0)], [destination(0)])
@@ -565,7 +564,7 @@ class TestRouteLegsRefusals:
             'https://routes.googleapis.com/',
             403,
             'Forbidden',
-            None,
+            Message(),
             io.BytesIO(json.dumps(detail).encode()),
         )
         out = route_legs(SANTA_FE)

@@ -37,10 +37,10 @@ AVG_MPH = 55  # fallback average speed incl. stops
 
 def _fmt_time(hours):
     h = int(hours)
-    m = int(round((hours - h) * 60))
+    m = round((hours - h) * 60)
     if m == 60:
         h, m = h + 1, 0
-    return '%dh%02dm' % (h, m)
+    return f'{h}h{m:02d}m'
 
 
 def haversine_miles(a, b):
@@ -61,7 +61,7 @@ def _routed(source, meters, seconds):
 
 
 def _tomtom(waypoints, key, timeout):
-    locs = ':'.join('%f,%f' % (lat, lng) for (lat, lng) in waypoints)  # TomTom=lat,lng
+    locs = ':'.join(f'{lat:f},{lng:f}' for (lat, lng) in waypoints)  # TomTom=lat,lng
     # traffic=false: typical speeds for the road as if open. TomTom delivers
     # closures through the traffic feed and applies today's to any departure
     # date, so with traffic on a pass shut for winter is also avoided for a July
@@ -92,9 +92,9 @@ def route(waypoints, timeout=8):
         try:
             return _tomtom(waypoints, key, timeout)
         except Exception as e:  # bad key / quota / network blocked / no route
-            tomtom_failure = 'TomTom unavailable: %s' % _without_key(e, key)
+            tomtom_failure = f'TomTom unavailable: {_without_key(e, key)}'
 
-    coords = ';'.join('%f,%f' % (lng, lat) for (lat, lng) in waypoints)  # OSRM=lng,lat
+    coords = ';'.join(f'{lng:f},{lat:f}' for (lat, lng) in waypoints)  # OSRM=lng,lat
     url = OSRM + coords + '?overview=false'
     try:
         with urlopen(url, timeout=timeout) as r:
@@ -106,7 +106,7 @@ def route(waypoints, timeout=8):
                 out['note'] = tomtom_failure + '; OSRM times run about 19-34% long'
             return out
     except Exception as e:  # network blocked / OSRM down
-        reason = 'OSRM unavailable: %s' % e
+        reason = f'OSRM unavailable: {e}'
     else:
         reason = 'OSRM returned no route'
     if tomtom_failure:
@@ -119,14 +119,15 @@ def route(waypoints, timeout=8):
     )
     hours = miles / AVG_MPH
     out = fallback(
-        reason, ['driving distance and time ' + ' to '.join('%.3f,%.3f' % w for w in waypoints)]
+        reason,
+        ['driving distance and time ' + ' to '.join('{:.3f},{:.3f}'.format(*w) for w in waypoints)],
     )
     out.update(
         {
             'miles': round(miles, 1),
             'driveTime': _fmt_time(hours),
             'hours': round(hours, 2),
-            'note': 'rough estimate (great-circle × %.2f); verify with a maps app' % ROAD_FACTOR,
+            'note': f'rough estimate (great-circle × {ROAD_FACTOR:.2f}); verify with a maps app',
         }
     )
     return out

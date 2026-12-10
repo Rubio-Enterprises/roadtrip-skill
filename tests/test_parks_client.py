@@ -1,10 +1,9 @@
 import datetime as dt
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
 from tests.fakenet import FakeNetwork
 from tools import parks_client
-from tools.parks_client import book_by, countdown, park_info, RELEASE_RULES
+from tools.parks_client import RELEASE_RULES, book_by, countdown, park_info
 
 
 class TestBookBy:
@@ -94,7 +93,7 @@ def park(full_name, code, fees=(), name=None):
         'name': name or full_name.split(' National')[0],
         'parkCode': code,
         'states': 'NM',
-        'url': 'https://www.nps.gov/%s/index.htm' % code,
+        'url': f'https://www.nps.gov/{code}/index.htm',
         'description': 'A park.',
         'latitude': '32.14',
         'longitude': '-104.55',

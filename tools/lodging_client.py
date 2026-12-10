@@ -16,7 +16,8 @@ CLI:
 import json
 import re
 import sys
-from urllib.parse import quote as urlquote, quote_plus
+from urllib.parse import quote as urlquote
+from urllib.parse import quote_plus
 
 try:
     from ctrip_city_ids import CITY_SLUGS
@@ -59,11 +60,11 @@ def ctrip_link(place, checkin=None, checkout=None):
         return None
     city = max(hits, key=len)
     kw = name[len(city) :].strip('·- ') if name.startswith(city) else name
-    url = 'https://hotels.ctrip.com/hotel/%s/' % CITY_SLUGS[city]
+    url = f'https://hotels.ctrip.com/hotel/{CITY_SLUGS[city]}/'
     if kw and kw != city:
         url += 'k1' + urlquote(kw)
     if checkin and checkout:
-        url += '?startDate=%s&endDate=%s' % (checkin, checkout)
+        url += f'?startDate={checkin}&endDate={checkout}'
     return url
 
 

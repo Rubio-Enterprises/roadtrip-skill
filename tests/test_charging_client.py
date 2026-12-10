@@ -1,5 +1,8 @@
+from typing import ClassVar
+
 import pytest
-from tools.charging_client import leg_ok, corridor
+
+from tools.charging_client import corridor, leg_ok
 
 
 class TestLegOk:
@@ -37,7 +40,7 @@ class TestLegOk:
 
 
 class TestCorridor:
-    LEGS = [
+    LEGS: ClassVar[list] = [
         {'to': 'Stop A', 'miles': 60, 'charger': True, 'chargerKW': 150},
         {'to': 'Stop B', 'miles': 80, 'charger': True, 'chargerKW': 250},
         {'to': 'Stop C', 'miles': 50, 'charger': False, 'chargerKW': None},
@@ -113,7 +116,7 @@ class TestCorridorMidLegStops:
         split = corridor(
             [dict(base, stops=[{'name': 'Mid', 'powerKW': 250, 'frac': 0.5}])], 280, start_soc=90
         )
-        assert all(l['ok'] for l in split['legs'])
+        assert all(leg['ok'] for leg in split['legs'])
         assert split['warnings'] == []
 
     def test_missing_fracs_space_evenly(self):
@@ -126,7 +129,7 @@ class TestCorridorMidLegStops:
             }
         ]
         out = corridor(legs, 280)['legs']
-        assert [round(l['miles']) for l in out] == [100, 100, 100]
+        assert [round(leg['miles']) for leg in out] == [100, 100, 100]
 
     def test_unsorted_fracs_fall_back_to_even(self):
         legs = [
@@ -141,7 +144,7 @@ class TestCorridorMidLegStops:
             }
         ]
         out = corridor(legs, 280)['legs']
-        assert [round(l['miles']) for l in out] == [100, 100, 100]
+        assert [round(leg['miles']) for leg in out] == [100, 100, 100]
 
     def test_infeasible_leg_reports_shortfall_and_stops_needed(self):
         legs = [{'to': 'Far', 'miles': 500, 'charger': False}]

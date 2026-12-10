@@ -47,7 +47,7 @@ def gas_cost(miles, mpg, price_per_gal=None, region='us'):
         'pricePerGal': round(price, 2),
         'gallons': round(gallons, 1),
         'cost': round(gallons * price, 2),
-        'label': 'Fuel (~%d mi / %g MPG / $%.2f-gal)' % (miles, mpg, price),
+        'label': f'Fuel (~{int(miles)} mi / {mpg:g} MPG / ${price:.2f}-gal)',
         'gasbuddy': 'https://www.gasbuddy.com/gasprices',
         'note': 'estimate only — confirm live prices on GasBuddy / at the pump.',
     }
@@ -64,8 +64,8 @@ def ev_cost(miles, mi_per_kwh=EV_MI_PER_KWH, price_per_kwh=EV_PRICE_PER_KWH):
         'pricePerKWh': price_per_kwh,
         'kWh': round(kwh, 1),
         'cost': round(kwh * price_per_kwh, 2),
-        'label': 'Charging (~%d mi / %g mi-per-kWh / $%.2f-kWh)'
-        % (miles, mi_per_kwh, price_per_kwh),
+        'label': f'Charging (~{int(miles)} mi / {mi_per_kwh:g} mi-per-kWh / '
+        f'${price_per_kwh:.2f}-kWh)',
         'note': 'public DC fast-charge estimate; home/Level-2 is much cheaper.',
     }
 

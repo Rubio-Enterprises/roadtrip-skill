@@ -17,8 +17,14 @@ Homepage = "https://github.com/Rubio-Enterprises/roadtrip-skill"
 [project.scripts]
 roadtrip-mcp = "mcp_server.server:main"
 
-[project.optional-dependencies]
-dev = ["pytest"]
+[dependency-groups]
+dev = ["pyright==1.1.414", "pytest"]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["mcp_server"]

@@ -34,7 +34,8 @@ def _checklist(to_country, rental):
     if to_country == 'CA':
         docs = [
             "Valid passport (or NEXUS / enhanced driver's license at land crossings)",
-            'Birth certificate + photo ID for minors; consent letter if a child travels without both parents',
+            'Birth certificate + photo ID for minors; '
+            'consent letter if a child travels without both parents',
         ]
         vehicle = ['Vehicle registration', "Driver's license"]
         if rental:
@@ -104,11 +105,11 @@ def _checklist(to_country, rental):
     return docs, vehicle, insurance, customs
 
 
-def crossing(from_country, to_country, rental=False):
+def crossing(from_country, to_country, rental=False) -> dict:
     from_country, to_country = from_country.upper(), to_country.upper()
     res = _checklist(to_country, rental)
     if res is None:
-        return {'source': 'error', 'reason': 'unsupported country: %s' % to_country}
+        return {'source': 'error', 'reason': f'unsupported country: {to_country}'}
     docs, vehicle, insurance, customs = res
     return {
         'source': 'rules',
@@ -133,7 +134,7 @@ def trip_section(crossings):
     return {
         'crossings': out,
         'summary': ' · '.join(
-            '%s→%s' % (c['from'], c['to']) for c in out if c.get('source') == 'rules'
+            '{}→{}'.format(c['from'], c['to']) for c in out if c.get('source') == 'rules'
         ),
     }
 

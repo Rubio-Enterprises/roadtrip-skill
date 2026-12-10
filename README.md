@@ -1,6 +1,7 @@
-# RoadTrip Navigator MCP
+# roadtrip-skill
 
-Data tools and planning guidance for North American road trips, served over MCP.
+RoadTrip Navigator MCP: data tools and planning guidance for North American road trips,
+served over MCP.
 
 This fork dropped the generated roadbook because we keep trips in TREK.
 For the page and its agent skill, see [Waybox AI's upstream project](https://github.com/Waybox-AI/roadtrip-skill).

@@ -22,9 +22,10 @@ CLI:
 
 import datetime
 import json
+import logging
 import sys
 from urllib.parse import urlencode
-from urllib.request import urlopen, Request
+from urllib.request import Request, urlopen
 
 try:
     from web_search import fallback
@@ -128,7 +129,7 @@ def _icon_from_text(text):
 
 
 def _nws(lat, lng, timeout=8):
-    pt = 'https://api.weather.gov/points/%f,%f' % (lat, lng)
+    pt = f'https://api.weather.gov/points/{lat:f},{lng:f}'
     with urlopen(Request(pt, headers=UA), timeout=timeout) as r:
         meta = json.loads(r.read().decode())
     forecast_url = meta['properties']['forecast']
@@ -150,7 +151,7 @@ def _nws(lat, lng, timeout=8):
             }
         )
     # attach overnight lows from the following night period
-    for i, p in enumerate(periods):
+    for p in periods:
         if not p.get('isDaytime'):
             d = p.get('startTime', '')[:10]
             for dd in days:
@@ -164,8 +165,8 @@ def _open_meteo(lat, lng, timeout=8):
     probability and max wind, which NWS's daily periods don't expose."""
     q = urlencode(
         {
-            'latitude': '%.4f' % lat,
-            'longitude': '%.4f' % lng,
+            'latitude': f'{lat:.4f}',
+            'longitude': f'{lng:.4f}',
             'daily': (
                 'weather_code,temperature_2m_max,temperature_2m_min,'
                 'precipitation_probability_max,wind_speed_10m_max'
@@ -192,12 +193,12 @@ def _open_meteo(lat, lng, timeout=8):
             {
                 'date': day,
                 'name': None,
-                'high': int(round(hi)) if isinstance(hi, (int, float)) else None,
-                'low': int(round(lo)) if isinstance(lo, (int, float)) else None,
+                'high': round(hi) if isinstance(hi, (int, float)) else None,
+                'low': round(lo) if isinstance(lo, (int, float)) else None,
                 'icon': _wmo_icon(code),
                 'summary': _WMO_SUMMARY.get(int(code) if code is not None else -1, ''),
                 'precipProb': int(pp) if isinstance(pp, (int, float)) else None,
-                'windMph': int(round(wd)) if isinstance(wd, (int, float)) else None,
+                'windMph': round(wd) if isinstance(wd, (int, float)) else None,
             }
         )
     return days
@@ -210,7 +211,7 @@ def forecast(lat, lng, timeout=8):
         if days:
             return {'source': 'nws', 'units': 'F', 'days': days}
     except Exception as e:
-        nws_reason = 'NWS unavailable (US-only or network): %s' % e
+        nws_reason = f'NWS unavailable (US-only or network): {e}'
     else:
         nws_reason = 'NWS returned no periods'
     try:
@@ -219,13 +220,13 @@ def forecast(lat, lng, timeout=8):
             return {'source': 'open-meteo', 'units': 'F', 'days': days}
     except Exception as e:
         return fallback(
-            '%s; Open-Meteo also failed: %s' % (nws_reason, e),
-            ['weather forecast %.3f,%.3f next 7 days' % (lat, lng)],
+            f'{nws_reason}; Open-Meteo also failed: {e}',
+            [f'weather forecast {lat:.3f},{lng:.3f} next 7 days'],
             ['https://forecast.weather.gov', 'https://weather.gc.ca'],
         )
     return fallback(
         nws_reason + '; Open-Meteo returned no days',
-        ['weather forecast %.3f,%.3f next 7 days' % (lat, lng)],
+        [f'weather forecast {lat:.3f},{lng:.3f} next 7 days'],
         ['https://forecast.weather.gov', 'https://weather.gc.ca'],
     )
 
@@ -248,8 +249,8 @@ def climatology(lat, lng, month, day, span_days=7, timeout=8):
         end = center + datetime.timedelta(days=half)
         q = urlencode(
             {
-                'latitude': '%.4f' % lat,
-                'longitude': '%.4f' % lng,
+                'latitude': f'{lat:.4f}',
+                'longitude': f'{lng:.4f}',
                 'start_date': start.isoformat(),
                 'end_date': end.isoformat(),
                 'daily': ('weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum'),
@@ -260,7 +261,9 @@ def climatology(lat, lng, month, day, span_days=7, timeout=8):
         d = _get_json('https://archive-api.open-meteo.com/v1/archive?' + q, timeout)
         dl = d.get('daily') or {}
         highs = [h for h in (dl.get('temperature_2m_max') or []) if isinstance(h, (int, float))]
-        lows = [l for l in (dl.get('temperature_2m_min') or []) if isinstance(l, (int, float))]
+        lows = [
+            low for low in (dl.get('temperature_2m_min') or []) if isinstance(low, (int, float))
+        ]
         precip = [p for p in (dl.get('precipitation_sum') or []) if isinstance(p, (int, float))]
         codes = [c for c in (dl.get('weather_code') or []) if isinstance(c, (int, float))]
         if not highs:
@@ -277,14 +280,14 @@ def climatology(lat, lng, month, day, span_days=7, timeout=8):
             'source': 'climatology',
             'units': 'F',
             'year': ref_year,
-            'high': int(round(sum(highs) / len(highs))),
-            'low': int(round(sum(lows) / len(lows))) if lows else None,
+            'high': round(sum(highs) / len(highs)),
+            'low': round(sum(lows) / len(lows)) if lows else None,
             'icon': _wmo_icon(worst) if worst is not None else 'partly-cloudy',
             'summary': _WMO_SUMMARY.get(int(worst) if worst is not None else -1, ''),
             'wetShare': round(wet / len(precip), 2) if precip else 0.0,
         }
     except Exception as e:
-        print('[warn] climatology unavailable: %s' % e, file=sys.stderr)
+        logging.getLogger(__name__).warning('climatology unavailable: %s', e)
         return None
 
 

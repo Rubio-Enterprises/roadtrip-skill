@@ -22,12 +22,14 @@ class FakeNetwork:
     """`answers` maps a URL substring to a JSON payload, an exception to raise,
     or a function of the URL returning either. Every URL asked for is kept in
     `urls`, and every urllib Request in `requests`; a URL with no answer fails
-    like an unreachable host."""
+    like an unreachable host. An answer function may keep the bodies it decodes
+    in `sent`."""
 
     def __init__(self, answers):
         self.answers = answers
         self.urls = []
         self.requests = []
+        self.sent = []
 
     def __call__(self, url, timeout=None):
         if not isinstance(url, str):  # a urllib Request: a POST or one with headers

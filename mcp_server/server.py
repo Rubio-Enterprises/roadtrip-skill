@@ -6,7 +6,7 @@ import datetime
 import math
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeGuard
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -24,7 +24,7 @@ _VENDOR = _HERE / '_vendor'
 _ROOT = _VENDOR if _VENDOR.joinpath(*_ANCHOR).is_file() else _HERE.parent
 if not _ROOT.joinpath(*_ANCHOR).is_file():
     raise ImportError(
-        'roadtrip-mcp cannot locate its tools/ from %s (broken install or moved checkout)' % _HERE
+        f'roadtrip-mcp cannot locate its tools/ from {_HERE} (broken install or moved checkout)'
     )
 
 if str(_ROOT) not in sys.path:
@@ -44,7 +44,6 @@ from tools import (  # noqa: E402
     web_search,
 )
 
-
 _FALLBACK_NOTE = (
     "If the result has source:'fallback', the live source was "
     'unavailable — run its searchQueries with your own web-search '
@@ -63,20 +62,18 @@ class _Server(FastMCP):
             if not isinstance(error.__cause__, ValidationError):
                 raise
             problems = '; '.join(
-                '%s: %s' % ('.'.join(str(part) for part in e['loc']) or 'arguments', e['msg'])
+                '{}: {}'.format('.'.join(str(part) for part in e['loc']) or 'arguments', e['msg'])
                 for e in error.__cause__.errors(
                     include_url=False, include_context=False, include_input=False
                 )
             )
-            raise ToolError(
-                'Error executing tool %s: invalid arguments: %s' % (name, problems)
-            ) from None
+            raise ToolError(f'Error executing tool {name}: invalid arguments: {problems}') from None
 
 
 _POINT_SHAPES = '[lat, lng], [lat, lng, "label"] or {"lat": ..., "lng": ..., "label": ...}'
 
 
-def _degrees(value, limit):
+def _degrees(value, limit) -> TypeGuard[float]:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -98,11 +95,11 @@ def _point(item):
     if label is not None and not isinstance(label, str):
         return None, 'has a label that is not text'
     point = (float(lat), float(lng))
-    return (point + (label,) if label else point), None
+    return ((*point, label) if label else point), None
 
 
 def _points(items, field):
-    """JSON points -> ([(lat, lng) or (lat, lng, label)], None), or (None, error).
+    """JSON points -> ([(lat, lng) or (lat, lng, label)], None), or ([], error).
 
     A point is [lat, lng], [lat, lng, label] or {lat, lng, label}; the label is
     optional text, and array elements after it are ignored. The error names the
@@ -111,10 +108,9 @@ def _points(items, field):
     for index, item in enumerate(items):
         point, problem = _point(item)
         if problem:
-            return None, {
+            return [], {
                 'source': 'error',
-                'reason': '%s[%d] %s. Give each point as %s.'
-                % (field, index, problem, _POINT_SHAPES),
+                'reason': f'{field}[{index}] {problem}. Give each point as {_POINT_SHAPES}.',
             }
         points.append(point)
     return points, None
@@ -326,7 +322,7 @@ def weather_climatology(lat: float, lng: float, month: int, day: int, span_days:
     if res is None:
         return web_search.fallback(
             'climatology archive unreachable or returned no data',
-            ['typical weather %02d-%02d near %.3f,%.3f' % (int(month), int(day), lat, lng)],
+            [f'typical weather {int(month):02d}-{int(day):02d} near {lat:.3f},{lng:.3f}'],
             ['https://open-meteo.com', 'https://www.usclimatedata.com'],
         )
     return res
@@ -365,7 +361,7 @@ def reservation_countdown(arrival_date: str, items: list[dict] = []) -> dict:
     except (TypeError, ValueError):
         return {
             'source': 'error',
-            'reason': 'arrival_date must be YYYY-MM-DD, got %r' % (arrival_date,),
+            'reason': f'arrival_date must be YYYY-MM-DD, got {arrival_date!r}',
         }
     valid = sorted(parks_client.RELEASE_RULES)
     tuples = None
@@ -376,7 +372,7 @@ def reservation_countdown(arrival_date: str, items: list[dict] = []) -> dict:
             if rule not in parks_client.RELEASE_RULES:
                 return {
                     'source': 'error',
-                    'reason': 'unknown rule %r — valid rules: %s' % (rule, ', '.join(valid)),
+                    'reason': 'unknown rule {!r} — valid rules: {}'.format(rule, ', '.join(valid)),
                 }
             tuples.append((it.get('item') or it.get('label') or rule, rule, it.get('where') or ''))
     return parks_client.countdown(arrival_date, tuples)
@@ -560,7 +556,7 @@ def plan_road_trip(request: str = '') -> str:
 # Transports
 # --------------------------------------------------------------------------- #
 @mcp.custom_route('/health', methods=['GET'])
-async def health(request):
+async def health(_request):
     """Liveness probe for an orchestrator. Answers whatever the Host header."""
     return JSONResponse({'status': 'ok'})
 
@@ -571,7 +567,7 @@ def _http_security(allowed_hosts):
     `Host: name` (behind a proxy on 80/443) and `Host: name:8000`. A name given
     with a port matches that port only."""
     hosts, origins = [], []
-    for name in ['127.0.0.1', 'localhost', '[::1]'] + list(allowed_hosts):
+    for name in ['127.0.0.1', 'localhost', '[::1]', *allowed_hosts]:
         forms = [name, name + ':*']
         hosts += forms
         origins += [scheme + f for scheme in ('http://', 'https://') for f in forms]

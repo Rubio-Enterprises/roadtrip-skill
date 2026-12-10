@@ -35,7 +35,7 @@ import json
 import re
 import sys
 from urllib.parse import urlencode
-from urllib.request import urlopen, Request
+from urllib.request import Request, urlopen
 
 try:
     from web_search import fallback
@@ -114,7 +114,7 @@ def _candidates(query, limit, timeout):
                 'osmKey': props.get('osm_key'),
                 'osmValue': props.get('osm_value'),
                 'score': _score(query, props),
-                'rank': _PLACE_RANK.get(props.get('osm_value'), 0),
+                'rank': _PLACE_RANK.get(props.get('osm_value') or '', 0),
             }
         )
     return out
@@ -130,7 +130,7 @@ def _slim(c):
     }
 
 
-def validate_place(name, na_bias=True, limit=8, timeout=8):
+def validate_place(name, na_bias=True, limit=8, timeout=8) -> dict:
     """Does `name` exist as a real place? See module docstring for verdicts.
 
     na_bias: prefer a US/CA/MX match over an equally-scored one elsewhere
@@ -144,8 +144,8 @@ def validate_place(name, na_bias=True, limit=8, timeout=8):
         cands = _candidates(name, limit, timeout)
     except Exception as e:
         out = fallback(
-            'Photon geocoder unavailable: %s' % e,
-            ['"%s" city town — does this place exist' % name],
+            f'Photon geocoder unavailable: {e}',
+            [f'"{name}" city town — does this place exist'],
             ['https://www.openstreetmap.org', 'https://maps.google.com'],
         )
         out.update({'verdict': 'unverified', 'query': name})
@@ -190,7 +190,7 @@ def validate_place(name, na_bias=True, limit=8, timeout=8):
         'source': 'photon',
         'verdict': 'no-match',
         'query': name,
-        'reason': 'no place in OpenStreetMap matches %r' % name,
+        'reason': f'no place in OpenStreetMap matches {name!r}',
         'note': 'looks nonexistent or badly misspelled — ask the user; '
         'never plan a route around an unverified place.',
     }

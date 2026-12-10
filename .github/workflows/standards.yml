@@ -1,0 +1,85 @@
+# Push, schedule and manual jobs (from @rubio-enterprises/standards; this repository owns it). Each
+# file-backed job runs only where the file that embodies it exists. GitHub does not allow
+# hashFiles() in a job-level `if`, so the `files` job reports which of those files exist.
+name: standards
+
+"on":
+  push:
+    branches: ["main"]
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  files:
+    runs-on: ${{ fromJSON(vars.RUNNERS || '{}').small || fromJSON('["ubuntu-slim"]') }}
+    timeout-minutes: 5
+    outputs:
+      release-please: ${{ steps.files.outputs.release-please }}
+      image: ${{ steps.files.outputs.image }}
+      codewiki: ${{ steps.files.outputs.codewiki }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            release-please-config.json
+            Dockerfile
+            docs/codewiki/metadata.json
+          sparse-checkout-cone-mode: false
+      - id: files
+        run: |
+          for pair in release-please=release-please-config.json \
+            image=Dockerfile codewiki=docs/codewiki/metadata.json; do
+            if [ -f "${pair#*=}" ]; then echo "${pair%%=*}=true" >>"$GITHUB_OUTPUT"; fi
+          done
+
+  release-please:
+    needs: files
+    if: github.event_name == 'push' && needs.files.outputs.release-please == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: read
+    uses: Rubio-Enterprises/.github/.github/workflows/release-please.yml@main
+    secrets: inherit
+
+  repository-image:
+    needs: files
+    if: github.event_name != 'schedule' && needs.files.outputs.image == 'true'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      packages: write
+    uses: Rubio-Enterprises/.github/.github/workflows/repository-image.yml@main
+
+  standards-cache:
+    if: github.event_name != 'schedule'
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    uses: Rubio-Enterprises/.github/.github/workflows/standards-cache.yml@main
+
+  codewiki-pages:
+    needs: files
+    if: github.event_name == 'push' && needs.files.outputs.codewiki == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: Rubio-Enterprises/.github/.github/workflows/codewiki-pages.yml@main
+
+  trufflehog:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: Rubio-Enterprises/.github/.github/workflows/secret-scan.yml@main
+    with:
+      mode: trufflehog

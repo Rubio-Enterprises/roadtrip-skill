@@ -27,10 +27,13 @@ CLI:
         35.1983,-111.6513 35.2495,-112.1910
 """
 
+import contextlib
+import itertools
 import json
 import math
 import os
 import re
+from typing import Any
 from urllib.request import Request, urlopen
 
 URL = 'https://routes.googleapis.com/directions/v2:computeRoutes'
@@ -109,11 +112,11 @@ def simplify(points, tolerance_m):
                 d = math.hypot(px - (ax + t * dx), py - (ay + t * dy))
             if d > worst:
                 worst, worst_at = d, i
-        if worst > tolerance_m:
+        if worst_at is not None and worst > tolerance_m:
             keep[worst_at] = True
             stack.append((first, worst_at))
             stack.append((worst_at, last))
-    return [p for p, kept in zip(points, keep) if kept]
+    return list(itertools.compress(points, keep))
 
 
 # Google's English instructions name the road a step drives on after "onto",
@@ -188,7 +191,7 @@ def _ask(points, key, preference, depart_at, timeout, roads=False):
         raise ValueError('Google returned no route')
     legs = routes[0].get('legs') or []
     if len(legs) != len(points) - 1:
-        raise ValueError('Google returned %d legs for %d stops' % (len(legs), len(points)))
+        raise ValueError(f'Google returned {len(legs)} legs for {len(points)} stops')
     return legs, routes[0].get('warnings') or []
 
 
@@ -198,11 +201,9 @@ def _failure(error, key):
     text = str(error)
     read = getattr(error, 'read', None)
     if read:
-        try:
+        with contextlib.suppress(Exception):  # not JSON, already read, or no body
             detail = json.loads(read().decode()).get('error', {})
-            text = '%s: %s' % (text, detail.get('message') or detail.get('status') or '')
-        except Exception:  # not JSON, already read, or no body
-            pass
+            text = '{}: {}'.format(text, detail.get('message') or detail.get('status') or '')
     return text.replace(key, '***')
 
 
@@ -218,7 +219,7 @@ def route_legs(
     max_intermediates=ESSENTIALS_INTERMEDIATES,
     roads=False,
     timeout=30,
-):
+) -> dict:
     """waypoints: list of (lat, lng) or (lat, lng, label), driven in order with
     a stop at each. A label is the caller's name for the stop: it is returned
     on the legs as from_label / to_label and never sent to Google.
@@ -255,7 +256,7 @@ def route_legs(
             return {
                 'source': 'error',
                 'requests': requests,
-                'reason': 'Google unavailable: %s' % _failure(error, key),
+                'reason': f'Google unavailable: {_failure(error, key)}',
             }
         requests += 1
         warnings += [text for text in warned if text not in warnings]
@@ -323,7 +324,7 @@ def _blocks(rows, columns, limit):
             yield top, min(top + height, rows), left, min(left + width, columns)
 
 
-def route_matrix(origins, destinations, traffic='none', depart_at=None, timeout=60):
+def route_matrix(origins, destinations, traffic='none', depart_at=None, timeout=60) -> dict:
     """origins, destinations: lists of (lat, lng) or (lat, lng, label).
 
     Returns {"source": "google", "traffic", "requests", "elements", "tier",
@@ -349,17 +350,17 @@ def route_matrix(origins, destinations, traffic='none', depart_at=None, timeout=
         return {
             'source': 'error',
             'reason': (
-                '%d origins x %d destinations is %d elements; Google computes at most %d a '
-                'minute, so ask for fewer origins at a time, a minute apart'
-                % (rows, columns, rows * columns, MATRIX_PER_MINUTE)
+                f'{rows} origins x {columns} destinations is {rows * columns} elements; '
+                f'Google computes at most {MATRIX_PER_MINUTE} a minute, so ask for fewer '
+                'origins at a time, a minute apart'
             ),
         }
     key = os.environ.get('GOOGLE_ROUTES_API_KEY', '').strip()
     if not key:
         return {'source': 'error', 'reason': 'the server has no GOOGLE_ROUTES_API_KEY'}
 
-    seconds = [[None] * columns for _ in range(rows)]
-    meters = [[None] * columns for _ in range(rows)]
+    seconds: list[list[int | None]] = [[None] * columns for _ in range(rows)]
+    meters: list[list[int | None]] = [[None] * columns for _ in range(rows)]
     requests = elements = 0
     failure = None
     for top, bottom, left, right in _blocks(rows, columns, MATRIX_PER_REQUEST[traffic]):
@@ -373,7 +374,7 @@ def route_matrix(origins, destinations, traffic='none', depart_at=None, timeout=
                 timeout,
             )
         except Exception as error:  # bad key / quota / network blocked
-            failure = 'Google unavailable: %s' % _failure(error, key)
+            failure = f'Google unavailable: {_failure(error, key)}'
             break
         requests += 1
         elements += (bottom - top) * (right - left)
@@ -390,7 +391,9 @@ def route_matrix(origins, destinations, traffic='none', depart_at=None, timeout=
 
     if failure is not None and not requests:
         return {'source': 'error', 'requests': 0, 'reason': failure}
-    out = {'source': 'google'} if failure is None else {'source': 'error', 'reason': failure}
+    out: dict[str, Any] = (
+        {'source': 'google'} if failure is None else {'source': 'error', 'reason': failure}
+    )
     out.update(
         traffic=traffic,
         requests=requests,

@@ -1,7 +1,9 @@
 import json
+from email.message import Message
 from urllib.error import HTTPError
 
 import pytest
+
 from tests.fakenet import FakeNetwork
 from tools import routing_client
 from tools.routing_client import haversine_miles, route
@@ -83,7 +85,7 @@ KEY = 'test-key-0123456789'
 
 
 def http_error(code, msg):
-    return HTTPError('https://example.invalid/', code, msg, None, None)
+    return HTTPError('https://example.invalid/', code, msg, Message(), None)
 
 
 @pytest.fixture

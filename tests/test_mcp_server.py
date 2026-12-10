@@ -9,6 +9,7 @@ network.
 
 import asyncio
 import json
+from typing import Any
 
 import pytest
 
@@ -16,10 +17,10 @@ pytest.importorskip(
     'mcp', reason='mcp SDK not installed; run the dev suite described in DEVELOPMENT.md'
 )
 
-from mcp.server.fastmcp.exceptions import ToolError  # noqa: E402
+from mcp.server.fastmcp.exceptions import ToolError
 
-from mcp_server import server as srv  # noqa: E402
-from tests.fakenet import FakeNetwork  # noqa: E402
+from mcp_server import server as srv
+from tests.fakenet import FakeNetwork
 
 EXPECTED_TOOLS = {
     'validate_place',
@@ -40,9 +41,9 @@ EXPECTED_TOOLS = {
 }
 
 
-def call(name, args):
+def call(name, args) -> Any:
     """Invoke a tool through the MCP layer and decode the result payload."""
-    res = asyncio.run(srv.mcp.call_tool(name, args))
+    res: Any = asyncio.run(srv.mcp.call_tool(name, args))
     content = res[0] if isinstance(res, tuple) else res  # (content, structured) on newer SDKs
     text = content[0].text
     try:
@@ -323,7 +324,7 @@ class TestPoints:
         'bad,problem',
         [
             ([PRIVATE[0]], 'is not a point'),
-            ('%s,%s' % PRIVATE, 'is not a point'),
+            ('{},{}'.format(*PRIVATE), 'is not a point'),
             ([PRIVATE[0], str(PRIVATE[1])], 'needs lat from -90 to 90'),
             ([PRIVATE[0] + 100, PRIVATE[1]], 'needs lat from -90 to 90'),
             ({'latitude': PRIVATE[0], 'longitude': PRIVATE[1]}, 'needs lat from -90 to 90'),
@@ -353,17 +354,17 @@ class TestPoints:
     @pytest.mark.parametrize(
         'tool,args',
         [
-            ('weather_forecast', {'lat': '%s,%s' % PRIVATE, 'lng': 0}),
-            ('chargers_near', {'lat': PRIVATE[0], 'lng': '%s' % PRIVATE[1] + ' W'}),
-            ('route_legs', {'waypoints': '%s,%s' % PRIVATE}),
-            ('route_legs', {'waypoints': [[35.0, -106.0]], 'traffic': '%s' % PRIVATE[0]}),
+            ('weather_forecast', {'lat': '{},{}'.format(*PRIVATE), 'lng': 0}),
+            ('chargers_near', {'lat': PRIVATE[0], 'lng': f'{PRIVATE[1]}' + ' W'}),
+            ('route_legs', {'waypoints': '{},{}'.format(*PRIVATE)}),
+            ('route_legs', {'waypoints': [[35.0, -106.0]], 'traffic': f'{PRIVATE[0]}'}),
         ],
     )
     def test_an_argument_error_names_the_field_but_not_the_value(self, tool, args):
         with pytest.raises(ToolError) as raised:
             call(tool, args)
         message = str(raised.value)
-        assert message.startswith('Error executing tool %s: invalid arguments: ' % tool)
+        assert message.startswith(f'Error executing tool {tool}: invalid arguments: ')
         assert not any(part in message for part in PRIVATE_TEXT)
         assert 'input_value' not in message and 'errors.pydantic.dev' not in message
 
@@ -435,7 +436,7 @@ class TestRouteMatrix:
     def test_a_bad_point_is_named_by_list_and_position(self, google, field):
         good = [[35.1, -106.6], [35.2, -106.7]]
         args = {'places': []} if field == 'places' else {'origins': good, 'destinations': good}
-        args[field] = good + [[PRIVATE[0], '%s' % PRIVATE[1]]]
+        args[field] = [*good, [PRIVATE[0], f'{PRIVATE[1]}']]
         out = call('route_matrix', args)
         assert out['source'] == 'error' and out['reason'].startswith(field + '[2] needs lat')
         assert not reveals_private_point(out) and google.urls == []

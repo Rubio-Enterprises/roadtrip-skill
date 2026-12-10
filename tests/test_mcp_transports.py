@@ -20,17 +20,17 @@ pytest.importorskip(
     'mcp', reason='mcp SDK not installed; run the dev suite described in DEVELOPMENT.md'
 )
 
-from mcp import ClientSession, StdioServerParameters  # noqa: E402
-from mcp.client.stdio import stdio_client  # noqa: E402
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 try:
-    from mcp.client.streamable_http import streamable_http_client  # noqa: E402
+    from mcp.client.streamable_http import streamable_http_client
 except ImportError:  # mcp 1.23 has only the older name
-    from mcp.client.streamable_http import (  # noqa: E402
+    from mcp.client.streamable_http import (
         streamablehttp_client as streamable_http_client,
     )
 
-from tools import customs_client  # noqa: E402
+from tools import customs_client
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = [sys.executable, '-m', 'mcp_server.server']
@@ -117,8 +117,8 @@ def server(tmp_path_factory):
     cwd = tmp_path_factory.mktemp('http-server-cwd')
     port = free_port()
     proc = subprocess.Popen(
-        SERVER
-        + [
+        [
+            *SERVER,
             '--http',
             '--port',
             str(port),
@@ -132,7 +132,7 @@ def server(tmp_path_factory):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    base = 'http://127.0.0.1:%d' % port
+    base = f'http://127.0.0.1:{port}'
     try:
         deadline = time.time() + 30
         while True:
@@ -141,7 +141,7 @@ def server(tmp_path_factory):
                     break
             except URLError:
                 pass
-            assert proc.poll() is None, 'server exited with %s' % proc.returncode
+            assert proc.poll() is None, f'server exited with {proc.returncode}'
             assert time.time() < deadline, 'server did not answer /health within 30s'
             time.sleep(0.1)
         yield HttpServer(base)

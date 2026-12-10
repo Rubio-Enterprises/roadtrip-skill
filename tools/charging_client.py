@@ -18,7 +18,7 @@ import math
 import os
 import sys
 from urllib.parse import urlencode
-from urllib.request import urlopen, Request
+from urllib.request import Request, urlopen
 
 try:
     from web_search import fallback
@@ -30,7 +30,7 @@ UA = {'User-Agent': 'roadtrip-navigator/1.0'}
 SAFE_FRACTION = 0.7  # don't plan a leg longer than 70% of usable range
 
 
-def chargers_near(lat, lng, distance_mi=25, min_kw=50, limit=8, timeout=8):
+def chargers_near(lat, lng, distance_mi: float = 25, min_kw=50, limit=8, timeout=8):
     params = {
         'output': 'json',
         'latitude': lat,
@@ -68,14 +68,14 @@ def chargers_near(lat, lng, distance_mi=25, min_kw=50, limit=8, timeout=8):
         if out:
             return {'source': 'openchargemap', 'chargers': out}
         return fallback(
-            'OCM returned no >=%dkW chargers nearby' % min_kw,
-            ['fast EV chargers near %.3f,%.3f' % (lat, lng)],
+            f'OCM returned no >={int(min_kw)}kW chargers nearby',
+            [f'fast EV chargers near {lat:.3f},{lng:.3f}'],
             ['https://www.plugshare.com', 'https://abetterrouteplanner.com'],
         )
     except Exception as e:
         return fallback(
-            'Open Charge Map error: %s' % e,
-            ['fast EV chargers near %.3f,%.3f' % (lat, lng)],
+            f'Open Charge Map error: {e}',
+            [f'fast EV chargers near {lat:.3f},{lng:.3f}'],
             ['https://www.plugshare.com', 'https://abetterrouteplanner.com'],
         )
 
@@ -149,13 +149,13 @@ def _expand_legs(legs):
 def corridor(
     legs,
     usable_range_miles,
-    start_soc=90,
-    min_soc=10,
-    buffer_soc=10,
-    max_charge_soc=90,
+    start_soc: float = 90,
+    min_soc: float = 10,
+    buffer_soc: float = 10,
+    max_charge_soc: float = 90,
     winter_derate=0.0,
-    mid_target=80,
-):
+    mid_target: float = 80,
+) -> dict:
     """Simulate state-of-charge (SoC) along an EV route ("充电走廊精算").
 
     legs: ordered list of dicts: {"to": str, "miles": float,
@@ -216,17 +216,13 @@ def corridor(
             leg_rec['shortByMiles'] = round(short_by)
             leg_rec['stopsNeeded'] = max(1, math.ceil((miles - first) / chunk))
             leg_rec['note'] = (
-                "WON'T MAKE IT on this charge — short by ~%d %s; "
-                'add a charging stop mid-leg.' % (round(short_by), 'mi')
+                f"WON'T MAKE IT on this charge — short by ~{round(short_by)} mi; "
+                'add a charging stop mid-leg.'
             )
             warnings.append(
-                'Leg to %s arrives at %d%% (below %d%% buffer)%s'
-                % (
-                    leg.get('to'),
-                    round(arrive_soc),
-                    min_soc,
-                    ' — winter derate applied' if winter_derate else '',
-                )
+                f'Leg to {leg.get("to")} arrives at {round(arrive_soc)}% '
+                f'(below {int(min_soc)}% buffer)'
+                + (' — winter derate applied' if winter_derate else '')
             )
         soc = max(arrive_soc, 0.0)
 
@@ -250,18 +246,20 @@ def corridor(
                 if leg.get('charger'):
                     leg_rec['chargeTo'] = round(target)
                     kw = leg.get('chargerKW')
-                    leg_rec['chargeNote'] = 'charge to ~%d%%%s before the next leg' % (
-                        round(target),
-                        ' (%dkW)' % kw if kw else '',
+                    power = f' ({int(kw)}kW)' if kw else ''
+                    leg_rec['chargeNote'] = (
+                        f'charge to ~{round(target)}%{power} before the next leg'
                     )
                     soc = target
                 else:
                     leg_rec['chargeTo'] = None
                     leg_rec['chargeNote'] = (
-                        'NO charger here but you need ~%d%% for '
-                        'the next leg — find one nearby.' % round(target)
+                        f'NO charger here but you need ~{round(target)}% for '
+                        'the next leg — find one nearby.'
                     )
-                    warnings.append('No charger at %s but next leg needs a top-up.' % leg.get('to'))
+                    warnings.append(
+                        'No charger at {} but next leg needs a top-up.'.format(leg.get('to'))
+                    )
         out_legs.append(leg_rec)
 
     return {

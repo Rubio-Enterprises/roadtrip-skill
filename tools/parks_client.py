@@ -15,7 +15,7 @@ import datetime as dt
 import json
 import os
 import sys
-from urllib.parse import urlencode, quote_plus
+from urllib.parse import quote_plus, urlencode
 from urllib.request import urlopen
 
 try:
@@ -97,7 +97,7 @@ def park_info(query, timeout=8):
             return {'source': 'nps', 'parks': out}
         return fallback('NPS returned no match', [query + ' national park site:nps.gov'])
     except Exception as e:
-        return fallback('NPS API error: %s' % e, [query + ' national park site:nps.gov'])
+        return fallback(f'NPS API error: {e}', [query + ' national park site:nps.gov'])
 
 
 def _f(x):
@@ -142,7 +142,7 @@ def countdown(arrival_date, items=None):
         note = (
             'book ASAP — already inside the normal booking window'
             if ideal < today
-            else '~T-%d days (verify exact rule)' % RELEASE_RULES[rule]
+            else f'~T-{RELEASE_RULES[rule]} days (verify exact rule)'
         )
         category = 'hotel' if rule in ('campground', 'in-park-lodge') else 'attraction'
         out.append(

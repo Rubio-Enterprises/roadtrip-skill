@@ -46,6 +46,7 @@ class TestCtripLink:
 
     def test_dates_forwarded_as_start_end(self):
         url = lc.ctrip_link('成都博舍, 成都·太古里', '2026-10-01', '2026-10-03')
+        assert url is not None
         assert url.endswith('/k1' + quote('博舍') + '?startDate=2026-10-01&endDate=2026-10-03')
         links = lc.search_links('成都博舍, 成都·太古里', '2026-10-01', '2026-10-03')
         assert 'startDate=2026-10-01' in links['ctrip']

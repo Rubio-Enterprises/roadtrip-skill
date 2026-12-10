@@ -56,7 +56,7 @@ def personal_exemption(residence, hours_abroad, used_within_30_days=False):
     residence:  "US" | "CA" | "MX" — the traveler's home country. One-way
                 trips that never re-enter it have no exemption to show.
     hours_abroad: total hours outside the home country. Deriving it from the
-                itinerary ((return-crossing day − outbound-crossing day) × 24)
+                itinerary ((return-crossing day - outbound-crossing day) x 24)
                 is accurate enough for the 24h/48h thresholds.
     used_within_30_days: US only — True if the USD 800 exemption was already
                 claimed in the past 30 days (drops this crossing to USD 200).
@@ -96,8 +96,8 @@ def personal_exemption(residence, hours_abroad, used_within_30_days=False):
             200,
             'USD',
             'reduced',
-            'US residents (%s): USD 200 duty-free per person.' % reason,
-            '美国居民(%s):每人 200 美元免税额。' % reason_zh,
+            f'US residents ({reason}): USD 200 duty-free per person.',
+            f'美国居民({reason_zh}):每人 200 美元免税额。',
             ['Includes at most 150 ml of alcohol and 50 cigarettes'],
             ['至多含 150 毫升酒和 50 支香烟'],
         )
@@ -167,7 +167,7 @@ def personal_exemption(residence, hours_abroad, used_within_30_days=False):
             ['个人行李另行免税,不占用该额度'],
         )
 
-    return {'source': 'error', 'reason': 'unsupported residence: %s' % residence}
+    return {'source': 'error', 'reason': f'unsupported residence: {residence}'}
 
 
 if __name__ == '__main__':

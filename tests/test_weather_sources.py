@@ -1,7 +1,8 @@
 """Weather codes, forecast source order, and seasonal archive parsing."""
 
-from tools import weather_client as wc
+from typing import ClassVar
 
+from tools import weather_client as wc
 
 # --------------------------------------------------------------------------- #
 # weather_client: parsing + source ladder
@@ -33,7 +34,7 @@ class TestWmoMapping:
 
 
 class TestForecastLadder:
-    _OM = {
+    _OM: ClassVar[dict] = {
         'daily': {
             'time': ['2026-07-13', '2026-07-14'],
             'weather_code': [3, 95],
@@ -73,7 +74,7 @@ class TestForecastLadder:
 
 
 class TestClimatology:
-    _ARCHIVE = {
+    _ARCHIVE: ClassVar[dict] = {
         'daily': {
             'time': ['2025-09-12', '2025-09-13', '2025-09-14', '2025-09-15'],
             'weather_code': [3, 3, 95, 61],

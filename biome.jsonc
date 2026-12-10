@@ -1,0 +1,6 @@
+// Biome settings. The shared ones come from @rubio-enterprises/standards; add this repository's
+// own below. A key set here wins over the shared one.
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "extends": ["/opt/standards/config/biome.jsonc"]
+}
