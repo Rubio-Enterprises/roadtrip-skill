@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 from typing import Literal, TypeGuard
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import ValidationError
 from starlette.responses import JSONResponse
@@ -51,15 +51,16 @@ _FALLBACK_NOTE = (
 )
 
 
-class _Server(FastMCP):
-    """FastMCP whose argument errors name each field and what is wrong with it,
-    but never repeat the value given: it can be the position of someone's home."""
+class _Server(MCPServer):
+    """Argument errors identify the field without repeating private values."""
 
-    async def call_tool(self, name, arguments):
+    async def call_tool(self, name, arguments, context=None):
         try:
-            return await super().call_tool(name, arguments)
+            return await super().call_tool(name, arguments, context=context)
         except ToolError as error:
-            if not isinstance(error.__cause__, ValidationError):
+            if isinstance(error, UnexpectedToolError) or not isinstance(
+                error.__cause__, ValidationError
+            ):
                 raise
             problems = '; '.join(
                 '{}: {}'.format('.'.join(str(part) for part in e['loc']) or 'arguments', e['msg'])
@@ -118,6 +119,7 @@ def _points(items, field):
 
 mcp = _Server(
     'roadtrip-navigator',
+    subscriptions=False,
     instructions=(
         'Road-trip data tools for North America. Before planning a multi-day trip, '
         'call get_planning_guide for the workflow. Validate every user-supplied place '
@@ -606,11 +608,15 @@ def main(argv=None):
         mcp.run()
         return
 
-    mcp.settings.host = args.host or '127.0.0.1'
-    mcp.settings.port = args.port or 8000
-    mcp.settings.stateless_http = True
-    mcp.settings.transport_security = _http_security(args.allowed_host)
-    mcp.run(transport='streamable-http')
+    mcp.run(
+        transport='streamable-http',
+        host=args.host or '127.0.0.1',
+        port=args.port or 8000,
+        streamable_http_path='/mcp',
+        stateless_http=True,
+        json_response=False,
+        transport_security=_http_security(args.allowed_host),
+    )
 
 
 if __name__ == '__main__':

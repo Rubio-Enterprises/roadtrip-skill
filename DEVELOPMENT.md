@@ -19,6 +19,7 @@ read each guide and call a keyless tool. Checkout-only tests cannot detect missi
 contents.
 
 `tests/test_mcp_server.py` checks tool schemas and delegation. The transport tests
-start real stdio and HTTP subprocesses, including the gateway Host allowlist and
-health endpoint. For networked client tests, use fixtures at the HTTP boundary
+start real stdio and Streamable HTTP subprocesses and exercise both the legacy
+`initialize` handshake and modern `server/discover`. They also verify the HTTP
+Host and Origin allowlists, gateway-owned authentication boundary, and health endpoint. For networked client tests, use fixtures at the HTTP boundary
 (see `tests/fakenet.py`).
