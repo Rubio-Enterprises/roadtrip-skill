@@ -2,4 +2,4 @@
 # Check tools are supplied by base at /opt/standards
 [tools]
 node = "26.15.0"
-python = "3.15.2"
+python = "3.15.3"
