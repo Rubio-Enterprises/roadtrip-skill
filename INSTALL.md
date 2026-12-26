@@ -14,7 +14,8 @@ Without overrides the HTTP bind address is 127.0.0.1:8000. Restrict inbound acce
 an authenticating gateway; the server does not authenticate clients. Pass the name the
 gateway forwards as `Host` to `--allowed-host` (repeatable). Connect to `/mcp` using
 Streamable HTTP. The endpoint is stateless; unlisted non-loopback hosts receive 421.
-`GET /health` accepts any Host and returns 200 with `{"status":"ok"}`.
+Request bodies over 4 MiB receive HTTP 413. `GET /health` accepts any Host and returns
+200 with `{"status":"ok"}`.
 
 ## Server-side environment
 

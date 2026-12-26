@@ -17,7 +17,7 @@ pytest.importorskip(
     'mcp', reason='mcp SDK not installed; run the dev suite described in DEVELOPMENT.md'
 )
 
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 
 from mcp_server import server as srv
 from tests.fakenet import FakeNetwork
@@ -44,8 +44,7 @@ EXPECTED_TOOLS = {
 def call(name, args) -> Any:
     """Invoke a tool through the MCP layer and decode the result payload."""
     res: Any = asyncio.run(srv.mcp.call_tool(name, args))
-    content = res[0] if isinstance(res, tuple) else res  # (content, structured) on newer SDKs
-    text = content[0].text
+    text = res.content[0].text
     try:
         return json.loads(text)
     except (json.JSONDecodeError, TypeError):
@@ -77,20 +76,20 @@ class TestRegistry:
     )
     def test_required_params_in_schema(self, tool, required):
         t = next(t for t in list_tools() if t.name == tool)
-        assert required in t.inputSchema.get('properties', {})
-        assert required in t.inputSchema.get('required', [])
+        assert required in t.input_schema.get('properties', {})
+        assert required in t.input_schema.get('required', [])
 
     def test_no_nullable_or_union_schemas(self):
         """Cross-host hardening: some MCP hosts mishandle anyOf/null schemas
         (Optional[...] params), so every input schema must stay plain-typed."""
         for t in list_tools():
-            s = json.dumps(t.inputSchema)
+            s = json.dumps(t.input_schema)
             assert '"anyOf"' not in s, t.name
             assert '"null"' not in s, t.name
 
     def test_lodging_tier_is_schema_enforced(self):
         t = next(t for t in list_tools() if t.name == 'lodging_quote')
-        tier = t.inputSchema['properties']['tier']
+        tier = t.input_schema['properties']['tier']
         assert set(tier.get('enum', [])) == {
             'budget',
             'midrange',
@@ -317,7 +316,7 @@ class TestPoints:
     )
     def test_points_schema_lets_a_client_send_any_shape(self, name, field):
         tool = next(t for t in list_tools() if t.name == name)
-        points = tool.inputSchema['properties'][field]
+        points = tool.input_schema['properties'][field]
         assert points['type'] == 'array' and 'type' not in points['items']
 
     @pytest.mark.parametrize(
@@ -368,12 +367,12 @@ class TestPoints:
         assert not any(part in message for part in PRIVATE_TEXT)
         assert 'input_value' not in message and 'errors.pydantic.dev' not in message
 
-    def test_a_tool_failure_that_is_not_an_argument_error_is_unchanged(self, monkeypatch):
+    def test_unexpected_tool_failure_does_not_expose_internal_details(self, monkeypatch):
         def broken(lat, lng):
             raise RuntimeError('weather service broke')
 
         monkeypatch.setattr(srv.weather_client, 'forecast', broken)
-        with pytest.raises(ToolError, match='weather service broke'):
+        with pytest.raises(UnexpectedToolError, match=r'^Error executing tool weather_forecast$'):
             call('weather_forecast', {'lat': 35.0, 'lng': -106.0})
 
 
@@ -554,4 +553,4 @@ class TestPlanningGuide:
 
     def test_guide_topics(self):
         tool = next(t for t in list_tools() if t.name == 'get_planning_guide')
-        assert set(tool.inputSchema['properties']['topic']['enum']) == {'workflow', 'tools'}
+        assert set(tool.input_schema['properties']['topic']['enum']) == {'workflow', 'tools'}
